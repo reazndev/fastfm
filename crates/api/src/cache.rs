@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use lfm_core::{Format, Output, Params};
+use lfm_store::RecentTrack;
 
 use crate::body::Body;
 
@@ -20,6 +21,8 @@ pub struct CacheKey {
     format: Format,
     callback: Option<String>,
     version: u64,
+    chart_time: u64,
+    pub(crate) playing: Option<Box<RecentTrack>>,
 }
 
 impl CacheKey {
@@ -41,6 +44,8 @@ impl CacheKey {
             format: output.format(),
             callback: output.callback().map(str::to_owned),
             version: 0,
+            chart_time: 0,
+            playing: None,
         }
     }
 
@@ -52,11 +57,39 @@ impl CacheKey {
         self
     }
 
+    pub(crate) fn at_time(mut self, params: &Params, now: u64) -> Self {
+        self.chart_time = crate::methods::shared::chart_time(self.method, params, now);
+        self
+    }
+
+    fn weight(&self) -> u32 {
+        let bytes = size_of::<Self>()
+            + self.user.capacity()
+            + self.params.capacity()
+            + self.callback.as_ref().map_or(0, String::capacity)
+            + self.playing.as_deref().map_or(0, playback_bytes);
+        u32::try_from(bytes).unwrap_or(u32::MAX)
+    }
+
     /// The lowercased user the entry belongs to.
     #[must_use]
     pub fn user(&self) -> &str {
         &self.user
     }
+}
+
+fn playback_bytes(playing: &RecentTrack) -> usize {
+    let capacity = |text: &Option<String>| text.as_ref().map_or(0, String::capacity);
+    let entity = |e: &lfm_store::Entity| {
+        e.name.capacity()
+            + capacity(&e.mbid)
+            + capacity(&e.url)
+            + capacity(&e.image)
+            + e.artist.as_ref().map_or(0, |a| {
+                a.name.capacity() + capacity(&a.mbid) + capacity(&a.url)
+            })
+    };
+    size_of::<RecentTrack>() + entity(&playing.track) + playing.album.as_ref().map_or(0, entity)
 }
 
 /// A store of rendered response bodies, final bytes included: XML, JSON, or JSONP.
@@ -70,7 +103,7 @@ pub trait ResponseCache: Send + Sync {
     fn invalidate_user(&self, user: &str);
 }
 
-/// An in-memory [`ResponseCache`] on `moka`, bounded by the bytes of the bodies and of the
+/// An in-memory [`ResponseCache`] on `moka`, bounded by the keys, bodies and the
 /// compressed copies they are expected to grow.
 #[derive(Debug)]
 pub struct MemoryCache {
@@ -83,7 +116,7 @@ impl MemoryCache {
     pub fn new(max_bytes: u64, ttl: Duration) -> Self {
         let entries = moka::sync::Cache::builder()
             .max_capacity(max_bytes)
-            .weigher(|_, body: &Body| body.weight())
+            .weigher(|key: &CacheKey, body: &Body| key.weight().saturating_add(body.weight()))
             .time_to_live(ttl)
             .support_invalidation_closures()
             .build();
@@ -158,6 +191,15 @@ mod tests {
         assert_eq!(cache.get(&key("b", &params)), Some(body("B")));
         cache.insert(key("a", &params), body("A2"));
         assert_eq!(cache.get(&key("a", &params)), Some(body("A2")));
+    }
+
+    #[test]
+    fn long_parameters_count_against_the_cache_budget() {
+        let cache = MemoryCache::new(1024, Duration::from_secs(60));
+        let key = key("a", &Params::new().with("padding", "x".repeat(4096)));
+        cache.insert(key.clone(), body("A"));
+        cache.entries.run_pending_tasks();
+        assert_eq!(cache.get(&key), None);
     }
 
     #[test]

@@ -17,6 +17,29 @@ export interface Account {
   createdAt: number;
 }
 
+export interface AdminAccount extends Account {
+  scrobbles: number;
+  requests: number;
+  ingressBytes: number;
+  egressBytes: number;
+}
+
+export interface ProfileRequests {
+  requester: string;
+  profile: string;
+  requests: number;
+}
+
+export interface ProfilePage {
+  profileRequests: ProfileRequests[];
+  nextOffset: number | null;
+}
+
+export interface AdminReport extends ProfilePage {
+  accounts: AdminAccount[];
+  storageBytes: number;
+}
+
 export interface ApiKey {
   key: string;
   secret: string;
@@ -81,62 +104,4 @@ export interface AuthRequest {
   owner: string | null;
   expiresAt: number;
   approved: boolean;
-}
-
-/** Where a Last.fm user stands for the speed comparison. */
-export type DemoState = 'mirrored' | 'importing' | 'not_mirrored';
-
-export interface DemoScenario {
-  id: string;
-  title: string;
-  /** The method and parameters, such as `user.getRecentTracks limit=200 page=12`. */
-  detail: string;
-  requests: number;
-}
-
-export interface DemoPrepared {
-  /** The name as Last.fm spells it. */
-  username: string;
-  state: DemoState;
-  playcount: number;
-  maxScrobbles: number;
-  import: ImportView | null;
-  /** Empty unless the user is mirrored. */
-  scenarios: DemoScenario[];
-}
-
-/** One scenario's timings; every number is the total over its requests. */
-export interface DemoOutcome {
-  id: string;
-  requests: number;
-  lastfm: { ms: number; bytes: number; ok: boolean };
-  /** Null when the mirror did not answer from local data. */
-  mirror: { firstMs: number; cachedMs: number; bytes: number; ok: boolean } | null;
-  mirrorSource: string;
-  identical: boolean;
-}
-
-/** Which API a live race page comes from. */
-export type RaceSide = 'lastfm' | 'mirror';
-
-/** One scrobble in the live race. */
-export interface RaceTrack {
-  name: string;
-  artist: string;
-  /** The largest cover, or empty when there is none. */
-  image: string;
-  uts: number;
-}
-
-/** One page of history in the live race, trimmed to its oldest scrobbles. */
-export interface RacePage {
-  /** How long the request took, measured on the server. */
-  ms: number;
-  /** Scrobbles on the page, without a track playing now. */
-  count: number;
-  /** Scrobbles in the whole history. */
-  total: number;
-  totalPages: number;
-  /** The page's last scrobbles, newest first. */
-  tracks: RaceTrack[];
 }

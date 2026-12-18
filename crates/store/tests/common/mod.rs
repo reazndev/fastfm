@@ -115,12 +115,6 @@ pub fn assert_aggregates_match(conn: &Connection) {
             &format!("SELECT user_id, {kind}_id, plays FROM user_{kind}_total WHERE period = 0"),
             &total,
         );
-        let tie = format!(
-            "SELECT user_id, period, plays, {kind}_id / 4096, count(*) FROM user_{kind}_total \
-             GROUP BY 1, 2, 3, 4"
-        );
-        let stored = format!("SELECT user_id, period, plays, block, n FROM user_{kind}_tie");
-        assert_same(conn, &stored, &tie);
         let hist = format!(
             "SELECT user_id, period, plays, count(*) FROM user_{kind}_total GROUP BY 1, 2, 3"
         );
@@ -129,17 +123,7 @@ pub fn assert_aggregates_match(conn: &Connection) {
             &format!("SELECT user_id, period, plays, n FROM user_{kind}_hist"),
             &hist,
         );
-        for (level, days) in [(0, 1), (1, 8), (2, 64)] {
-            let recount = format!(
-                "SELECT user_id, {level}, uts / ({days} * 86400), {id}, count(*) \
-                 FROM scrobbles s WHERE {kind}_id IS NOT NULL GROUP BY 1, 3, 4"
-            );
-            let stored = format!(
-                "SELECT user_id, lvl, bucket, {kind}_id, plays FROM user_{kind}_rollup \
-                 WHERE lvl = {level}"
-            );
-            assert_same(conn, &stored, &recount);
-        }
+        assert_entity_buckets(conn, kind, &id);
         let distinct = format!(
             "SELECT id, (SELECT count(*) FROM user_{kind}_total t \
              WHERE t.user_id = users.id AND t.period = 0) \
@@ -259,4 +243,37 @@ pub fn naive_top(conn: &Connection, user: UserId, kind: Kind, range: TimeRange) 
     rows.into_iter()
         .map(|(id, plays, _, _)| (id, plays))
         .collect()
+}
+
+// Build expected bytes from raw plays independently of the store's block reader.
+fn assert_track_blocks(conn: &Connection, level: i64, recount: &str) {
+    let expected = format!(
+        "SELECT user_id, {level}, bucket, id / 256,
+         unhex(group_concat(printf('%02x', id % 256) ||
+           CASE WHEN n < 256 THEN printf('%02x', n) ELSE '00' || printf('%016x', n) END,
+           '' ORDER BY id))
+         FROM ({recount})
+         GROUP BY user_id, bucket, id / 256"
+    );
+    let stored =
+        format!("SELECT user_id, lvl, bucket, block, counts FROM track_blocks WHERE lvl={level}");
+    assert_same(conn, &stored, &expected);
+}
+
+fn assert_entity_buckets(conn: &Connection, kind: &str, id: &str) {
+    for (level, days) in [(0, 1), (1, 8), (2, 64)] {
+        let recount = format!(
+            "SELECT user_id, {level}, uts / ({days} * 86400) AS bucket, {id} AS id, count(*) AS n \
+                 FROM scrobbles s WHERE {kind}_id IS NOT NULL GROUP BY 1, 3, 4"
+        );
+        if kind == "track" {
+            assert_track_blocks(conn, level, &recount);
+            continue;
+        }
+        let stored = format!(
+            "SELECT user_id, lvl, bucket, {kind}_id, plays FROM user_{kind}_rollup \
+                 WHERE lvl = {level}"
+        );
+        assert_same(conn, &stored, &recount);
+    }
 }

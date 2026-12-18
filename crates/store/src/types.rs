@@ -142,7 +142,7 @@ impl Period {
 }
 
 /// A name with its optional MBID and Last.fm URL, as received.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Named {
     /// Name exactly as given.
     pub name: String,
@@ -251,7 +251,7 @@ impl<T> Listing<T> {
 }
 
 /// An artist, album, or track with its names, as stored.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Entity {
     /// Store id, unique within the kind.
     pub id: i64,
@@ -281,7 +281,7 @@ pub struct Ranked {
 }
 
 /// One row of a user's history.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RecentTrack {
     /// Unix time of the scrobble.
     pub uts: i64,

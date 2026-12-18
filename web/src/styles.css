@@ -1,14 +1,13 @@
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --surface: #f4f4f5;
-  --text: #18181b;
-  --muted: #5b5b63;
-  --line: #e4e4e7;
-  --brand: #d51007;
-  --danger: #b42318;
-  --ok: #157f3c;
-  --focus: #2563eb;
+  --bg: var(--page);
+  --surface: var(--l-1-bg);
+  --text: var(--fg);
+  --muted: var(--fg-3);
+  --line: var(--gray-300);
+  --brand: var(--accent-fg);
+  --danger: var(--accent-fg);
+  --ok: light-dark(#157f3c, #4ade80);
   --radius: 8px;
   --space-1: 4px;
   --space-2: 8px;
@@ -17,22 +16,7 @@
   --space-6: 24px;
   --space-8: 32px;
   --column: 560px;
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111113;
-    --surface: #1d1d20;
-    --text: #ededef;
-    --muted: #a1a1aa;
-    --line: #2e2e33;
-    --brand: #ff5a4e;
-    --danger: #ff7b72;
-    --ok: #4ade80;
-    --focus: #60a5fa;
-  }
+  --mono: var(--font-mono);
 }
 
 * {
@@ -55,13 +39,13 @@ p {
 }
 
 h1 {
-  font-size: 22px;
+  font-size: 28px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
 }
 
 h2 {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
 }
 

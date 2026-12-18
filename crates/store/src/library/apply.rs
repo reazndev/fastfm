@@ -49,24 +49,31 @@ impl Store {
             moves,
         } = library;
         for chunk in artists.chunks(DETAILS_CHUNK).map(<[Named]>::to_vec) {
-            self.write(move |tx| write_each(tx, &chunk, write_artist))
+            self.write_auxiliary(move |tx| write_each(tx, &chunk, write_artist))
                 .await?;
         }
         for chunk in albums.chunks(DETAILS_CHUNK).map(<[LibAlbum]>::to_vec) {
-            self.write(move |tx| write_each(tx, &chunk, write_album))
+            self.write_auxiliary(move |tx| write_each(tx, &chunk, write_album))
                 .await?;
         }
         for chunk in tracks.chunks(DETAILS_CHUNK).map(<[LibTrack]>::to_vec) {
-            self.write(move |tx| write_each(tx, &chunk, write_track))
+            self.write_auxiliary(move |tx| write_each(tx, &chunk, write_track))
                 .await?;
         }
-        let (new, raws) = self.write(move |tx| plan_map(tx, user, &moves)).await?;
+        let (new, raws) = self
+            .write_user(user, move |tx| plan_map(tx, user, &moves))
+            .await?;
         let new = Arc::new(new);
-        for (kind, raws) in raws {
-            let plays = self.read(move |conn| raw_plays(conn, user, kind)).await?;
+        for (kind, raws) in raws.into_iter().filter(|(_, ids)| !ids.is_empty()) {
+            let (raws, plays) = self
+                .read(move |conn| {
+                    let plays = raw_plays(conn, user, kind, &raws)?;
+                    Ok((raws, plays))
+                })
+                .await?;
             for batch in batches(raws, &plays) {
                 let new = Arc::clone(&new);
-                self.write(move |tx| move_batch(tx, user, (kind, &batch), &new))
+                self.write_user(user, move |tx| move_batch(tx, user, (kind, &batch), &new))
                     .await?;
             }
         }
@@ -118,9 +125,28 @@ fn plan_map(conn: &Connection, user: UserId, moves: &[LibMove]) -> Result<(Map, 
     Ok((new, raws))
 }
 
+// CROSS JOIN keeps the artist lookup first even when SQLite has no table statistics.
+const ARTIST_PLAYS: &str = "FROM tracks t CROSS JOIN scrobbles s ON s.track_id = t.id
+                           WHERE s.user_id = ?1 AND t.artist_id = ?2";
+
 /// Scrobbles per scrobbled entity of `kind`. Only sizes the batches, so a read that misses
 /// the newest scrobbles does no harm.
-fn raw_plays(conn: &Connection, user: UserId, kind: Kind) -> Result<HashMap<i64, u64>> {
+fn raw_plays(
+    conn: &Connection,
+    user: UserId,
+    kind: Kind,
+    entity_ids: &[i64],
+) -> Result<HashMap<i64, u64>> {
+    if kind == Kind::Artist {
+        let mut stmt = conn.prepare_cached(&format!("SELECT count(*) {ARTIST_PLAYS}"))?;
+        return entity_ids
+            .iter()
+            .map(|id| {
+                let n = stmt.query_row(params![user, id], |row| row.get(0))?;
+                Ok((*id, count(n)))
+            })
+            .collect();
+    }
     let word = kind.word();
     let sql = format!(
         "SELECT {word}_id, count(*) FROM scrobbles WHERE user_id = ?1 AND {word}_id IS NOT NULL \
@@ -324,28 +350,27 @@ fn shift_plays(
     if moved.is_empty() {
         return Ok(());
     }
-    let word = kind.word();
-    // Artists and tracks have an index per entity; albums do not, so one scan finds them all.
-    let rows: Vec<(i64, i64)> = if kind == Kind::Album {
+    if kind == Kind::Album {
         let sql = "SELECT album_id, uts FROM scrobbles WHERE user_id = ?1 AND album_id IS NOT NULL";
-        let wanted: HashSet<i64> = moved.keys().copied().collect();
         let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map([user], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.filter(|row| row.as_ref().map_or(true, |(id, _)| wanted.contains(id)))
-            .collect::<rusqlite::Result<_>>()?
-    } else {
-        let sql = format!("SELECT uts FROM scrobbles WHERE user_id = ?1 AND {word}_id = ?2");
-        let mut stmt = conn.prepare_cached(&sql)?;
-        let mut rows = Vec::new();
-        for raw in moved.keys() {
-            let found = stmt.query_map(params![user, raw], |row| Ok((*raw, row.get(0)?)))?;
-            rows.extend(found.collect::<rusqlite::Result<Vec<_>>>()?);
+        let mut rows = stmt.query([user])?;
+        while let Some(row) = rows.next()? {
+            if let Some(targets) = moved.get(&row.get::<_, i64>(0)?) {
+                delta.shift(row.get(1)?, kind, *targets);
+            }
         }
-        rows
-    };
-    for (raw, uts) in rows {
-        if let Some(targets) = moved.get(&raw) {
-            delta.shift(uts, kind, *targets);
+    } else {
+        let sql = if kind == Kind::Artist {
+            format!("SELECT s.uts {ARTIST_PLAYS}")
+        } else {
+            "SELECT uts FROM scrobbles WHERE user_id = ?1 AND track_id = ?2".to_owned()
+        };
+        let mut stmt = conn.prepare_cached(&sql)?;
+        for (raw, targets) in moved {
+            let mut rows = stmt.query(params![user, raw])?;
+            while let Some(row) = rows.next()? {
+                delta.shift(row.get(0)?, kind, *targets);
+            }
         }
     }
     Ok(())

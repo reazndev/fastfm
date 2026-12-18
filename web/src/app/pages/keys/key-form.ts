@@ -1,5 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
+import { RubySelect } from '@reazndev/ruby-ui/pickers';
 
 import { KeyScope } from '../../api/models';
 import { ErrorNotice } from '../../shared/error-notice';
@@ -8,30 +11,34 @@ import { ErrorNotice } from '../../shared/error-notice';
 @Component({
   selector: 'app-key-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ErrorNotice],
+  imports: [RubyButton, RubyFieldImports, RubySelect, FormsModule, ErrorNotice],
   template: `
     <form class="stack" (ngSubmit)="submit()">
       <div class="row fields">
         <label class="field grow">
           Label
-          <input
-            name="label"
-            required
-            maxlength="64"
-            placeholder="Phone scrobbler"
-            [(ngModel)]="label"
-          />
+          <ruby-field
+            ><input
+              rubyInput
+              name="label"
+              required
+              maxlength="64"
+              placeholder="Phone scrobbler"
+              [(ngModel)]="label"
+          /></ruby-field>
         </label>
-        <label class="field">
+        <div class="field">
           Access
-          <select name="scope" [(ngModel)]="scope">
-            <option value="read">Read only</option>
-            <option value="read_write">Read and scrobble</option>
-          </select>
-        </label>
+          <ruby-select
+            aria-label="Access"
+            [options]="scopes"
+            [value]="scope()"
+            (valueChange)="$event && scope.set($event)"
+          />
+        </div>
       </div>
       <app-error-notice [error]="error()" />
-      <button type="submit" class="button primary" [disabled]="busy() || !label().trim()">
+      <button type="submit" rubyButton variant="primary" [disabled]="busy() || !label().trim()">
         Create key
       </button>
     </form>
@@ -50,6 +57,10 @@ export class KeyForm {
   readonly error = input<unknown>(null);
   readonly created = output<{ label: string; scope: KeyScope }>();
   protected readonly label = signal('');
+  protected readonly scopes = [
+    { value: 'read', label: 'Read only' },
+    { value: 'read_write', label: 'Read and scrobble' },
+  ] as const;
   protected readonly scope = signal<KeyScope>('read');
 
   protected submit(): void {

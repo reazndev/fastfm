@@ -514,3 +514,87 @@ async fn tokens_are_limited_per_api_key() {
     assert_eq!(token(busy).await["error"], 29);
     assert!(token(other).await["token"].is_string());
 }
+
+#[tokio::test]
+async fn admin_counts_the_linked_profiles_local_scrobbles() {
+    use lfm_store::{AccountId, Named, Scrobble};
+
+    let h = Harness::new().await;
+    let admin = h.signup("owner").await;
+    let member = h.signup("member").await;
+    let id = id_of(&h, &admin, "member").await;
+    assert_eq!(admin_post(&h, &admin, id, "approve").await, 204);
+    let user = h.store.ensure_user("Listener").await.unwrap();
+    h.store
+        .link_lastfm(AccountId(id), Some("listener".into()))
+        .await
+        .unwrap();
+    let play = Scrobble {
+        uts: 1_700_000_000,
+        artist: Named::new("Test artist"),
+        track: Named::new("Test song"),
+        ..Scrobble::default()
+    };
+    h.store.append_scrobbles(user, vec![play]).await.unwrap();
+    let now = i64::try_from(lfm_api::clock::system_now()).unwrap();
+    h.store.note_traffic(AccountId(id), now, 50, 900);
+
+    let list = || h.call("GET", "/app/api/admin/accounts");
+    assert_eq!(list().cookie(&member).send().await.status, 403);
+    let report = list().cookie(&admin).send().await.json;
+    assert_eq!(report["accounts"][0]["scrobbles"], 0);
+    assert_eq!(report["accounts"][1]["scrobbles"], 1);
+    assert_eq!(report["accounts"][0]["requests"], 0);
+    assert_eq!(report["accounts"][1]["requests"], 1);
+    assert_eq!(report["accounts"][1]["ingressBytes"], 50);
+    assert_eq!(report["accounts"][1]["egressBytes"], 900);
+}
+
+#[tokio::test]
+async fn admin_sees_only_successful_reads_of_other_profiles() {
+    use lfm_store::AccountId;
+    let h = Harness::new().await;
+    let admin = h.signup("owner").await;
+    let (key, _) = key(&h, &admin, "read").await;
+    let id = AccountId(id_of(&h, &admin, "owner").await);
+    h.store.ensure_user("Mine").await.unwrap();
+    h.store.ensure_user("Other").await.unwrap();
+    h.store.link_lastfm(id, Some("mine".into())).await.unwrap();
+    for name in ["MINE", "Other", "other", "Missing"] {
+        let (status, _) = h
+            .api(&[
+                ("method", "user.getInfo"),
+                ("api_key", &key),
+                ("user", name),
+            ])
+            .await;
+        assert_eq!(status, if name == "Missing" { 404 } else { 200 });
+    }
+    h.store.link_lastfm(id, None).await.unwrap();
+    let report = h
+        .call("GET", "/app/api/admin/accounts")
+        .cookie(&admin)
+        .send()
+        .await
+        .json;
+    assert!(report["storageBytes"].as_u64().unwrap() > 0);
+    assert_eq!(
+        report["profileRequests"],
+        json!([
+            {"requester":"owner","profile":"Other","requests":2}
+        ])
+    );
+}
+
+#[tokio::test]
+async fn speed_routes_are_gone() {
+    let h = Harness::new().await;
+    for path in ["prepare", "import", "run", "race"] {
+        let url = format!("/app/api/demo/{path}");
+        assert_eq!(h.call("POST", &url).send().await.status, 404);
+    }
+    assert_eq!(
+        h.call("GET", "/app/api/demo/import").send().await.status,
+        404
+    );
+}

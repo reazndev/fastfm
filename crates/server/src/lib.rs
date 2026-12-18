@@ -1,7 +1,6 @@
 //! The mirror's HTTP server: configuration, routes and service wiring.
 
 pub mod config;
-mod demo;
 pub mod jobs;
 pub mod routes;
 pub mod serve;
@@ -20,7 +19,7 @@ use lfm_api::{
 use lfm_store::{RecentTrack, Store, UserId};
 use lfm_sync::{NowPlaying, SyncConfig, SyncService};
 use lfm_upstream::{Client, ClientConfig};
-use lfm_web::{DemoConfig, Web, WebConfig, WebDeps};
+use lfm_web::{Web, WebConfig, WebDeps};
 
 pub use config::{Config, DevKey};
 pub use jobs::Jobs;
@@ -58,8 +57,7 @@ impl App {
     /// When the API keys cannot be loaded, the Last.fm client cannot be built or the web API's
     /// secrets key file cannot be opened.
     pub async fn new(store: Store, config: &Config) -> anyhow::Result<Self> {
-        let (internal_key, internal_record) = demo::internal_key()?;
-        let keys = load_keys(&store, config, (&internal_key, internal_record)).await?;
+        let keys = load_keys(&store, config).await?;
         let client = ClientConfig::new(config.lastfm_keys.iter().cloned());
         let client = Arc::new(Client::new(client).context("building the Last.fm client")?);
         let service = Arc::new(SyncService::new(
@@ -75,8 +73,7 @@ impl App {
         };
         let cache: Arc<dyn ResponseCache> =
             Arc::new(MemoryCache::new(config.cache_bytes, CACHE_TTL));
-        let demo = demo::config(config, &internal_key, Arc::clone(&cache));
-        let web = Web::start(web_config(config, demo), deps)
+        let web = Web::start(web_config(config), deps)
             .await
             .context("starting the web API")?;
         let registry = lfm_api::methods::with_accounts(registry(), &web.accounts());
@@ -135,6 +132,9 @@ impl App {
             if let Err(error) = services.store.cache_purge(wall - STALE_KEPT).await {
                 tracing::warn!(%error, "purging the upstream cache failed");
             }
+            if let Err(error) = services.store.reclaim_pages().await {
+                tracing::warn!(%error, "reclaiming unused database pages failed");
+            }
         }
     }
 }
@@ -151,16 +151,11 @@ impl NowPlayingSource for LiveNowPlaying {
     }
 }
 
-async fn load_keys(
-    store: &Store,
-    config: &Config,
-    (internal_key, internal_record): (&str, ApiKey),
-) -> anyhow::Result<Arc<StoreKeys>> {
+async fn load_keys(store: &Store, config: &Config) -> anyhow::Result<Arc<StoreKeys>> {
     let fixed: HashMap<String, ApiKey> = config
         .dev_key
         .iter()
         .map(|dev| (dev.key.clone(), dev_key(dev)))
-        .chain([(internal_key.to_owned(), internal_record)])
         .collect();
     let keys = StoreKeys::load(store.clone(), fixed)
         .await
@@ -180,17 +175,13 @@ fn pool_budget(config: &Config) -> std::num::NonZeroU32 {
     SYNC_BUDGET.saturating_mul(std::num::NonZeroU32::MIN.saturating_add(keys - 1))
 }
 
-fn web_config(config: &Config, demo: Option<DemoConfig>) -> WebConfig {
+fn web_config(config: &Config) -> WebConfig {
     let web = WebConfig::new(&config.data_dir)
         .cookies(config.cookies)
         .trust_proxy(config.trust_proxy)
         .key_pool_size(config.lastfm_keys.len());
     let web = match &config.setup_token {
         Some(token) => web.setup_token(token.as_str()),
-        None => web,
-    };
-    let web = match demo {
-        Some(demo) => web.demo(demo),
         None => web,
     };
     let web = match &config.public_url {

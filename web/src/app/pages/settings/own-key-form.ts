@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 
 import { ErrorNotice } from '../../shared/error-notice';
 
@@ -13,7 +15,7 @@ export interface OwnKey {
 @Component({
   selector: 'app-own-key-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ErrorNotice],
+  imports: [RubyButton, RubyFieldImports, FormsModule, ErrorNotice],
   template: `
     <form
       class="stack"
@@ -21,11 +23,27 @@ export interface OwnKey {
     >
       <label class="field">
         API key
-        <input name="apiKey" required autocomplete="off" spellcheck="false" [(ngModel)]="apiKey" />
+        <ruby-field
+          ><input
+            rubyInput
+            name="apiKey"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            [(ngModel)]="apiKey"
+        /></ruby-field>
       </label>
       <label class="field">
         Shared secret
-        <input name="secret" type="password" required autocomplete="off" [(ngModel)]="secret" />
+        <ruby-field
+          ><input
+            rubyInput
+            name="secret"
+            type="password"
+            required
+            autocomplete="off"
+            [(ngModel)]="secret"
+        /></ruby-field>
       </label>
       <p class="muted small">
         Create one at
@@ -35,7 +53,7 @@ export interface OwnKey {
       </p>
       <app-error-notice [error]="error()" />
       <div>
-        <button type="submit" class="button" [disabled]="busy() || !apiKey() || !secret()">
+        <button type="submit" rubyButton [disabled]="busy() || !apiKey() || !secret()">
           Save key
         </button>
       </div>

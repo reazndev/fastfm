@@ -64,6 +64,13 @@ pub(crate) fn locate(
     range: TimeRange,
     index: u64,
 ) -> Result<Seek> {
+    // The index scan can start at the range boundary when there are no rows to skip.
+    if index == 0 {
+        return Ok(Seek {
+            end: range.to,
+            skip: 0,
+        });
+    }
     let mut pending = segments(range.from, range.to);
     let mut left = index;
     while let Some(segment) = pending.pop() {
@@ -119,4 +126,23 @@ fn newest_bucket_reaching(
         passed += plays;
     }
     Ok((None, passed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_page_needs_no_bucket_queries() {
+        let conn = Connection::open_in_memory().unwrap();
+        let range = TimeRange::new(123, 1_700_000_000);
+        let seek = locate(&conn, UserId(1), range, 0).unwrap();
+        assert_eq!(
+            seek,
+            Seek {
+                end: range.to,
+                skip: 0
+            }
+        );
+    }
 }

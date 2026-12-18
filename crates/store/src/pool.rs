@@ -8,18 +8,16 @@
 use std::collections::HashMap;
 use std::num::NonZero;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use crossbeam_channel::{Receiver, Sender};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
-use tokio::sync::oneshot;
 
+use crate::UserId;
 use crate::db::{self, Tuning};
-use crate::error::{Result, StoreError};
-use crate::memo::UserMemo;
-
-type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+use crate::error::Result;
+use crate::memo::{Invalidation, UserMemo};
+use crate::queue::{JobKind, Queue};
+use crate::requests::RequestBatch;
 
 /// Handle to the database. Cheap to clone; every clone shares the same threads.
 #[derive(Clone, Debug)]
@@ -29,11 +27,14 @@ pub struct Store {
 
 #[derive(Debug)]
 struct Inner {
-    writer: Sender<Job>,
-    readers: Sender<Job>,
+    writer: Queue,
+    readers: Queue,
+    cache: Queue,
     /// Last-used times of API keys, written in one batch by `flush_key_usage`.
     key_usage: Mutex<HashMap<String, i64>>,
-    /// Users by name, valid until the next write.
+    requests: Mutex<RequestBatch>,
+    usage_flush: Mutex<()>,
+    /// Users by name, valid until their profile or version changes.
     users: UserMemo,
 }
 
@@ -52,31 +53,36 @@ impl Store {
     /// Opens or creates the database file at `path` with `readers` read connections, each
     /// connection set up by `tuning`.
     pub fn open_with(path: &Path, readers: usize, tuning: Tuning) -> Result<Self> {
-        let writer = spawn("lfm-store-write", db::open_writer(path, tuning)?)?;
-        let (sender, receiver) = crossbeam_channel::unbounded();
-        for index in 0..readers.max(1) {
-            let conn = db::open_reader(path, tuning)?;
-            run(&format!("lfm-store-read-{index}"), conn, receiver.clone())?;
-        }
-        Ok(Self::from_senders(writer, sender))
+        let writer = Queue::single("lfm-store-write", db::open_writer(path, tuning)?)?;
+        let connections = (0..readers.max(1)).map(|_| db::open_reader(path, tuning));
+        let readers = Queue::start("lfm-store-read", connections)?;
+        Self::from_queues(writer, readers, Some(path))
     }
 
     /// Opens a private in-memory database for tests. Reads share the writer connection.
     pub fn open_in_memory() -> Result<Self> {
-        let writer = spawn("lfm-store-memory", db::open_memory()?)?;
-        Ok(Self::from_senders(writer.clone(), writer))
+        let writer = Queue::single("lfm-store-memory", db::open_memory()?)?;
+        Self::from_queues(writer.clone(), writer, None)
     }
 
-    fn from_senders(writer: Sender<Job>, readers: Sender<Job>) -> Self {
+    fn from_queues(writer: Queue, readers: Queue, path: Option<&Path>) -> Result<Self> {
+        let cache = Queue::single("lfm-store-cache", crate::cache::open(path)?)?;
         let key_usage = Mutex::default();
-        Self {
+        Ok(Self {
             inner: Arc::new(Inner {
                 writer,
                 readers,
+                cache,
                 key_usage,
+                requests: Mutex::default(),
+                usage_flush: Mutex::default(),
                 users: UserMemo::default(),
             }),
-        }
+        })
+    }
+
+    pub(crate) fn requests(&self) -> &Mutex<RequestBatch> {
+        &self.inner.requests
     }
 
     pub(crate) fn key_usage(&self) -> &Mutex<HashMap<String, i64>> {
@@ -95,69 +101,119 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
-        submit(&self.inner.readers, move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Deferred)?;
-            let value = f(&tx)?;
-            tx.commit()?;
-            Ok(value)
-        })
-        .await
+        self.inner
+            .readers
+            .submit(JobKind::Read, move |conn| {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Deferred)?;
+                let value = f(&tx)?;
+                tx.commit()?;
+                Ok(value)
+            })
+            .await
     }
 
-    /// Runs `f` inside one immediate transaction on the writer, and commits if it succeeds.
-    /// A commit moves the user memo's generation on before the caller hears back.
+    /// Runs on the dedicated upstream cache connection.
+    pub(crate) async fn cache_job<T, F>(&self, kind: JobKind, job: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    {
+        self.inner.cache.submit(kind, job).await
+    }
+
+    /// Pin the read transaction before cloning the pending counters. Once the snapshot is
+    /// fixed a flush may commit while the reader groups and sorts the report.
+    pub(crate) fn usage_snapshot<T>(
+        &self,
+        conn: &Connection,
+        select: impl FnOnce(&RequestBatch) -> T,
+    ) -> Result<T> {
+        let _guard = self
+            .inner
+            .usage_flush
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM accounts)", [], |_| Ok(()))?;
+        let batch = self
+            .requests()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(select(&batch))
+    }
+
+    pub(crate) async fn flush_on_writer(&self) -> Result<()> {
+        let store = self.clone();
+        self.inner
+            .writer
+            .submit(JobKind::Write, move |conn| {
+                let _guard = store
+                    .inner
+                    .usage_flush
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                store.flush_usage_on_writer(conn)
+            })
+            .await
+    }
+
+    /// Returns a bounded batch of unused pages to the filesystem on the writer thread.
+    pub async fn reclaim_pages(&self) -> Result<()> {
+        self.inner
+            .writer
+            .submit(JobKind::Write, |conn| crate::compact::reclaim(conn))
+            .await
+    }
+
+    /// Writes that can change any profile or create a previously missing one.
     pub(crate) async fn write<T, F>(&self, f: F) -> Result<T>
     where
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     {
+        self.transaction(Invalidation::All, f).await
+    }
+
+    /// Updates one existing mirrored user.
+    pub(crate) async fn write_user<T, F>(&self, user: UserId, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    {
+        self.transaction(Invalidation::User(user), f).await
+    }
+
+    /// Updates records that cannot change a mirrored user.
+    pub(crate) async fn write_auxiliary<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    {
+        self.transaction(Invalidation::None, f).await
+    }
+
+    async fn transaction<T, F>(&self, invalidation: Invalidation, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    {
         let inner = Arc::clone(&self.inner);
-        submit(&self.inner.writer, move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let value = f(&tx)?;
-            tx.commit()?;
-            inner.users.written();
-            Ok(value)
-        })
-        .await
+        self.inner
+            .writer
+            .submit(JobKind::Write, move |conn| {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let value = f(&tx)?;
+                tx.commit()?;
+                inner.users.written(invalidation);
+                Ok(value)
+            })
+            .await
     }
 }
 
 /// One reader per CPU.
 #[must_use]
 pub fn default_readers() -> usize {
-    thread::available_parallelism().map_or(4, NonZero::get)
-}
-
-async fn submit<T, F>(queue: &Sender<Job>, f: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
-{
-    let (reply, answer) = oneshot::channel();
-    let job: Job = Box::new(move |conn| {
-        // The caller may have gone away; its answer is then not needed.
-        let _ = reply.send(f(conn));
-    });
-    queue.send(job).map_err(|_| StoreError::Closed)?;
-    answer.await.map_err(|_| StoreError::Closed)?
-}
-
-fn spawn(name: &str, conn: Connection) -> Result<Sender<Job>> {
-    let (sender, receiver) = crossbeam_channel::unbounded();
-    run(name, conn, receiver)?;
-    Ok(sender)
-}
-
-fn run(name: &str, mut conn: Connection, jobs: Receiver<Job>) -> Result<()> {
-    thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(move || {
-            while let Ok(job) = jobs.recv() {
-                job(&mut conn);
-            }
-        })?;
-    Ok(())
+    std::thread::available_parallelism().map_or(4, NonZero::get)
 }
 
 #[cfg(test)]

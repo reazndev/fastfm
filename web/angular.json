@@ -28,6 +28,7 @@
               }
             ],
             "styles": [
+              "node_modules/@reazndev/ruby-ui/styles/ruby.scss",
               "src/styles.css",
               "src/controls.css"
             ],

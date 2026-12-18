@@ -65,7 +65,7 @@ impl Store {
         now: i64,
     ) -> Result<JobId> {
         let (kind, cursor) = (kind.to_owned(), cursor.to_owned());
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "INSERT INTO jobs (kind, user_id, cursor, status, created_at, updated_at) \
                        VALUES (?1, ?2, ?3, 'queued', ?4, ?4) RETURNING id";
             let values = params![kind, user, cursor, now];
@@ -78,7 +78,7 @@ impl Store {
 
     /// Saves a job's status, cursor, and error.
     pub async fn update_job(&self, id: JobId, update: JobUpdate, now: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE jobs SET status = ?2, cursor = ?3, error = ?4, updated_at = ?5 \
                        WHERE id = ?1";
             let u = &update;

@@ -1,7 +1,6 @@
 //! Keeping totals, histograms, rollups, and user counters equal to the scrobbles table.
 //!
-//! An ingest collects the net change per row first, so a window that deletes and re-inserts the
-//! same scrobbles touches no aggregate at all.
+//! Combine changes before writing so edits that cancel out touch no aggregate rows.
 
 use std::collections::HashMap;
 
@@ -78,28 +77,22 @@ impl Delta {
 
     /// Writes the changes and updates the user's counters.
     pub(crate) fn apply(self, conn: &Connection, user: UserId) -> Result<()> {
+        let mut ranks = RankChanges::default();
         let mut distinct: HashMap<Kind, i64> = HashMap::new();
-        for ((kind, period, id), change) in self.totals {
+        let mut totals: Vec<_> = self.totals.into_iter().collect();
+        totals.sort_unstable_by_key(|((kind, period, id), _)| (kind.code(), period.index(), *id));
+        for ((kind, period, id), change) in totals {
             if change != 0 {
-                let entities = apply_total(conn, user, (kind, period, id), change)?;
+                let (old, new) = apply_total(conn, user, (kind, period, id), change)?;
+                ranks.move_entity(kind, period, (old, new));
+                let entities = i64::from(new > 0) - i64::from(old > 0);
                 if period == Period::Overall {
                     *distinct.entry(kind).or_default() += entities;
                 }
             }
         }
-        for ((kind, level, bucket, id), change) in self.rollups {
-            if change != 0 {
-                let table = format!("user_{}_rollup", kind.word());
-                let word = format!("{}_id", kind.word());
-                let key = [
-                    ("user_id", user.0),
-                    ("lvl", level),
-                    ("bucket", bucket),
-                    (&word, id),
-                ];
-                add_counter(conn, &table, &key, change)?;
-            }
-        }
+        ranks.apply(conn, user)?;
+        apply_rollups(conn, user, self.rollups)?;
         for ((level, bucket), change) in self.counts {
             if change != 0 {
                 let key = [("user_id", user.0), ("lvl", level), ("bucket", bucket)];
@@ -120,16 +113,50 @@ impl Delta {
     }
 }
 
-/// Ids per block of the tie tables.
-pub(crate) const TIE_BLOCK: i64 = 4096;
+fn apply_rollups(
+    conn: &Connection,
+    user: UserId,
+    changes: HashMap<(Kind, i64, i64, i64), i64>,
+) -> Result<()> {
+    let mut rows: Vec<_> = changes.into_iter().filter(|(_, n)| *n != 0).collect();
+    rows.sort_unstable_by_key(|((kind, lvl, bucket, id), _)| (kind.code(), *lvl, *bucket, *id));
+    for group in rows.chunk_by(|a, b| a.0.0 == b.0.0) {
+        let Some(((kind, ..), _)) = group.first() else {
+            continue;
+        };
+        if *kind == Kind::Track {
+            crate::track_blocks::apply(conn, user, group)?;
+            continue;
+        }
+        let word = kind.word();
+        let sql = format!(
+            "INSERT INTO user_{word}_rollup(user_id, lvl, bucket, {word}_id, plays)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT DO UPDATE SET plays = plays + excluded.plays"
+        );
+        let mut upsert = conn.prepare_cached(&sql)?;
+        let sql = format!(
+            "DELETE FROM user_{word}_rollup WHERE user_id=?1 AND lvl=?2 AND bucket=?3
+             AND {word}_id=?4 AND plays <= 0"
+        );
+        let mut remove = conn.prepare_cached(&sql)?;
+        for ((_, level, bucket, id), change) in group {
+            upsert.execute(params![user, level, bucket, id, change])?;
+            if *change < 0 {
+                remove.execute(params![user, level, bucket, id])?;
+            }
+        }
+    }
+    Ok(())
+}
 
-/// Changes one total and its histograms. Returns the change in distinct entities (-1, 0, or 1).
+/// Returns the previous and updated play counts.
 fn apply_total(
     conn: &Connection,
     user: UserId,
     (kind, period, id): (Kind, Period, i64),
     change: i64,
-) -> Result<i64> {
+) -> Result<(i64, i64)> {
     let word = kind.word();
     let key = "user_id = ?1 AND period = ?2";
     let select = format!("SELECT plays FROM user_{word}_total WHERE {key} AND {word}_id = ?3");
@@ -151,26 +178,44 @@ fn apply_total(
         conn.prepare_cached(&sql)?
             .execute(params![user, period.index(), id, new])?;
     }
-    for (plays, step) in [(old, -1), (new, 1)]
-        .into_iter()
-        .filter(|(plays, _)| *plays > 0)
-    {
-        let key = [
-            ("user_id", user.0),
-            ("period", period.index()),
-            ("plays", plays),
-        ];
-        add_counter(conn, &format!("user_{word}_hist"), &key, step)?;
-        let block = [key[0], key[1], key[2], ("block", id.div_euclid(TIE_BLOCK))];
-        add_counter(conn, &format!("user_{word}_tie"), &block, step)?;
+    Ok((old, new))
+}
+
+// Thousands of tracks in an import often share the same play count.
+#[derive(Default)]
+struct RankChanges {
+    hist: HashMap<(Kind, Period, i64), i64>,
+}
+
+impl RankChanges {
+    fn move_entity(&mut self, kind: Kind, period: Period, (old, new): (i64, i64)) {
+        for (plays, step) in [(old, -1), (new, 1)] {
+            if plays > 0 {
+                *self.hist.entry((kind, period, plays)).or_default() += step;
+            }
+        }
     }
-    Ok(i64::from(new > 0) - i64::from(old > 0))
+
+    fn apply(self, conn: &Connection, user: UserId) -> Result<()> {
+        for ((kind, period, plays), change) in self.hist {
+            let key = [
+                ("user_id", user.0),
+                ("period", period.index()),
+                ("plays", plays),
+            ];
+            add_counter(conn, &format!("user_{}_hist", kind.word()), &key, change)?;
+        }
+        Ok(())
+    }
 }
 
 /// Adds `change` to the counter of the row `key` in `table`, and deletes the row at zero.
 /// Counter tables name the counter `n` or `plays`.
 fn add_counter(conn: &Connection, table: &str, key: &[(&str, i64)], change: i64) -> Result<()> {
-    let counter = if table.ends_with("_hist") || table.ends_with("_tie") {
+    if change == 0 {
+        return Ok(());
+    }
+    let counter = if table.ends_with("_hist") {
         "n"
     } else {
         "plays"
@@ -179,7 +224,7 @@ fn add_counter(conn: &Connection, table: &str, key: &[(&str, i64)], change: i64)
     let marks: Vec<String> = (1..=key.len() + 1).map(|at| format!("?{at}")).collect();
     let upsert = format!(
         "INSERT INTO {table} ({}, {counter}) VALUES ({}) ON CONFLICT DO UPDATE \
-         SET {counter} = {counter} + excluded.{counter} RETURNING {counter}",
+         SET {counter} = {counter} + excluded.{counter}",
         names.join(", "),
         marks.join(", ")
     );
@@ -188,6 +233,12 @@ fn add_counter(conn: &Connection, table: &str, key: &[(&str, i64)], change: i64)
         .map(|(_, value)| *value)
         .chain([change])
         .collect();
+    if change > 0 {
+        conn.prepare_cached(&upsert)?
+            .execute(rusqlite::params_from_iter(&values))?;
+        return Ok(());
+    }
+    let upsert = format!("{upsert} RETURNING {counter}");
     let left: i64 = conn
         .prepare_cached(&upsert)?
         .query_row(rusqlite::params_from_iter(&values), |row| row.get(0))?;

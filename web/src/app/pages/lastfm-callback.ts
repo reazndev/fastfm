@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { ApiError } from '../api/api-error';
 import { LastfmService } from '../api/lastfm.service';
@@ -14,7 +15,7 @@ import { Loading } from '../shared/loading';
 @Component({
   selector: 'app-lastfm-callback-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorNotice, Loading, RouterLink],
+  imports: [RubyButton, ErrorNotice, Loading, RouterLink],
   template: `
     <div class="page">
       @if (result.hasValue()) {
@@ -25,11 +26,11 @@ import { Loading } from '../shared/loading';
             Last.fm.
           </p>
         </div>
-        <div><a class="button primary" routerLink="/">Go to home</a></div>
+        <div><a rubyButton variant="primary" routerLink="/">Go to home</a></div>
       } @else if (result.error()) {
         <h1>Last.fm not connected</h1>
         <app-error-notice [error]="result.error()" />
-        <div><a class="button" routerLink="/settings">Back to settings</a></div>
+        <div><a rubyButton routerLink="/settings">Back to settings</a></div>
       } @else {
         <app-loading />
       }

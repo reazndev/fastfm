@@ -3,6 +3,34 @@
 `lfm-conformance` replays every recorded fixture (`fixtures/`, 210 requests in XML and JSON, so
 420 cases) against a server and compares the answers with what Last.fm sent.
 
+## Offline CI
+
+Run the same checks as the pull request workflow from the project root.
+
+```sh
+cargo test -p lfm-mirror --test lastfm_compat
+python3 scripts/lastfm-report.py
+```
+
+The HTTP test starts FastFM on loopback with a frozen clock, a temporary key and a store
+seeded from the newest 1,000 recorded plays. Another loopback server answers catalogue
+requests from recordings. Unexpected upstream parameters fail the test. It never calls Last.fm.
+
+The test sends all 420 requests once, then repeats them against the same cache. The first
+baseline contains 272 exact matches and five matches with documented exceptions. The
+remaining 143 cases differ with this seed, including whole-history totals and older charts.
+This result measures the offline setup. It does not replace the full-history comparison.
+
+`expected-offline.txt` lists passing cases. The test rejects missing recordings, transport
+errors and regressions. The CI report compares each remaining case against
+`offline-differences.json` and fails on new categories or higher counts. Inspect
+`target/lastfm-cold.json` and `target/lastfm-warm.json` to see which fields changed.
+When a case starts passing on both runs, add its ID to the offline pass list and remove its
+difference counts. Keep the full-history baselines separate.
+
+CI checks that all expected single-user and multi-user recordings still exist. The full
+historical comparisons below need the corresponding imported databases, which stay out of Git.
+
 ## Run it
 
 Against our server, with the imported history and the clock frozen at recording time:

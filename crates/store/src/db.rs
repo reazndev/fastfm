@@ -18,6 +18,12 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0008_track_artist_spelling.sql"),
     include_str!("../../../migrations/0009_album_artist_spelling.sql"),
     include_str!("../../../migrations/0010_reconcile_state.sql"),
+    include_str!("../../../migrations/0011_profile_requests.sql"),
+    include_str!("../../../migrations/0012_compressed_cache.sql"),
+    include_str!("../../../migrations/0013_api_traffic.sql"),
+    include_str!("../../../migrations/0014_track_blocks.sql"),
+    include_str!("../../../migrations/0015_upstream_cache.sql"),
+    include_str!("../../../migrations/0016_unused_counts.sql"),
 ];
 
 /// Prepared statements kept per connection. The store uses fewer than this.
@@ -50,10 +56,16 @@ impl Default for Tuning {
 /// Opens the writer connection, switches to WAL, and applies pending migrations.
 pub(crate) fn open_writer(path: &Path, tuning: Tuning) -> Result<Connection> {
     let mut conn = Connection::open(path)?;
+    conn.pragma_update(None, "trusted_schema", false)?;
+    schema_version(&conn)?;
+    crate::compact::initialize(&conn)?;
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
     configure(&conn, tuning)?;
-    migrate(&mut conn)?;
+    migrate(&mut conn, Some(path))?;
     conn.pragma_update(None, "foreign_keys", true)?;
+    if let Err(error) = crate::compact::upgrade(&conn, path) {
+        tracing::warn!(%error, "automatic compaction deferred until next startup");
+    }
     Ok(conn)
 }
 
@@ -61,6 +73,7 @@ pub(crate) fn open_writer(path: &Path, tuning: Tuning) -> Result<Connection> {
 pub(crate) fn open_reader(path: &Path, tuning: Tuning) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags)?;
+    conn.pragma_update(None, "trusted_schema", false)?;
     configure(&conn, tuning)?;
     conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
@@ -70,12 +83,21 @@ pub(crate) fn open_reader(path: &Path, tuning: Tuning) -> Result<Connection> {
 pub(crate) fn open_memory() -> Result<Connection> {
     let mut conn = Connection::open_in_memory()?;
     configure(&conn, Tuning::default())?;
-    migrate(&mut conn)?;
+    migrate(&mut conn, None)?;
     conn.pragma_update(None, "foreign_keys", true)?;
     Ok(conn)
 }
 
 fn configure(conn: &Connection, tuning: Tuning) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function(
+        "lfm_fold",
+        1,
+        FunctionFlags::SQLITE_UTF8
+            | FunctionFlags::SQLITE_DETERMINISTIC
+            | FunctionFlags::SQLITE_DIRECTONLY,
+        |ctx| Ok(ctx.get::<Option<String>>(0)?.as_deref().map(crate::fold)),
+    )?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
     conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -89,14 +111,44 @@ fn configure(conn: &Connection, tuning: Tuning) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn schema_version(conn: &Connection) -> Result<usize> {
+    let applied = conn.pragma_query_one::<usize>(None, "user_version")?;
+    let latest = MIGRATIONS.len();
+    if applied > latest {
+        return Err(StoreError::NewerSchema { applied, latest });
+    }
+    Ok(applied)
+}
+
 /// Runs with foreign keys off, as SQLite's procedure for rebuilding a table requires, and
-/// checks them before each commit instead. The bundled SQLite turns them on by default.
-fn migrate(conn: &mut Connection) -> Result<()> {
+/// checks them after each step instead. The bundled SQLite turns them on by default.
+fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
     conn.pragma_update(None, "foreign_keys", false)?;
-    let applied: usize = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    // Keep other writers out while the backup connection reads the pre-upgrade state.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let applied = schema_version(&tx)?;
+    if applied == MIGRATIONS.len() {
+        return Ok(());
+    }
+    if let Some(path) = path
+        && (applied > 0
+            || tx
+                .prepare("SELECT 1 FROM sqlite_schema LIMIT 1")?
+                .exists([])?)
+    {
+        crate::backup::before_upgrade(path)?;
+    }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
+        if index + 1 == 14 {
+            let (create, drop_old) = sql
+                .split_once("-- pack track counts")
+                .ok_or_else(|| StoreError::InvalidValue("missing track conversion step".into()))?;
+            tx.execute_batch(create)?;
+            crate::track_blocks::migrate(&tx)?;
+            tx.execute_batch(drop_old)?;
+        } else {
+            tx.execute_batch(sql)?;
+        }
         let broken: Option<String> = tx
             .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
             .optional()?;
@@ -107,8 +159,76 @@ fn migrate(conn: &mut Connection) -> Result<()> {
             )));
         }
         tx.pragma_update(None, "user_version", index + 1)?;
-        tx.commit()?;
+    }
+    tx.commit()?;
+    for index in applied..MIGRATIONS.len() {
         tracing::info!(migration = index + 1, "applied database migration");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::range::PlayMap;
+    use crate::{UserId, track_blocks};
+
+    fn before_blocks() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in MIGRATIONS.iter().take(13) {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 13).unwrap();
+        conn
+    }
+
+    #[test]
+    fn migration_preserves_counts_across_users_buckets_and_block_boundaries() {
+        let mut conn = before_blocks();
+        conn.execute_batch(
+            "WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM seq WHERE n<255)
+             INSERT INTO scrobbles SELECT 1, 86400, n, 256, NULL, 1 FROM seq;
+             INSERT INTO scrobbles VALUES (1, 86401, 0, 255, NULL, 1), (1, 86402, 0, 511, NULL, 1),
+                (2, 86400, 0, 256, NULL, 1), (1, 172800, 0, 256, NULL, 1);
+             INSERT INTO user_track_rollup SELECT user_id, 0, uts/86400, track_id, count(*)
+             FROM scrobbles GROUP BY user_id, uts/86400, track_id;",
+        )
+        .unwrap();
+        migrate(&mut conn, None).unwrap();
+        for (user, day) in [(1, 1), (1, 2), (2, 1)] {
+            let mut actual = PlayMap::default();
+            track_blocks::sum(&conn, UserId(user), 0, day..day + 1, &mut actual).unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT track_id, count(*) FROM scrobbles
+                 WHERE user_id=?1 AND uts/86400=?2 GROUP BY track_id",
+                )
+                .unwrap();
+            let expected: PlayMap = stmt
+                .query_map([user, day], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn failed_conversion_keeps_the_original_table_and_schema_version() {
+        let mut conn = before_blocks();
+        conn.execute_batch("INSERT INTO user_track_rollup VALUES (1, 0, 1, 1, 0)")
+            .unwrap();
+        assert!(migrate(&mut conn, None).is_err());
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 13);
+        assert!(
+            conn.prepare("SELECT * FROM user_track_rollup")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+        assert!(conn.prepare("SELECT * FROM track_blocks").is_err());
+    }
 }

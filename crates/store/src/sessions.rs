@@ -48,7 +48,7 @@ pub struct ApiSession {
 impl Store {
     /// Stores a new web session.
     pub async fn create_session(&self, session: WebSession) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "INSERT INTO sessions (id, account_id, created_at, expires_at) \
                        VALUES (?1, ?2, ?3, ?4)";
             let s = &session;
@@ -87,7 +87,7 @@ impl Store {
     /// Ends a web session.
     pub async fn delete_session(&self, id: &str) -> Result<()> {
         let id = id.to_owned();
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             tx.prepare_cached("DELETE FROM sessions WHERE id = ?1")?
                 .execute([id])?;
             Ok(())
@@ -97,7 +97,7 @@ impl Store {
 
     /// Deletes web sessions and auth tokens that expired before `now`.
     pub async fn purge_expired_sessions(&self, now: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             tx.prepare_cached("DELETE FROM sessions WHERE expires_at <= ?1")?
                 .execute([now])?;
             tx.prepare_cached("DELETE FROM auth_tokens WHERE expires_at <= ?1")?
@@ -109,7 +109,7 @@ impl Store {
 
     /// Stores an unapproved token for `api_key`.
     pub async fn create_auth_token(&self, token: AuthToken, now: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "INSERT INTO auth_tokens (token, api_key, account_id, created_at, expires_at) \
                        VALUES (?1, ?2, ?3, ?4, ?5)";
             let t = &token;
@@ -148,7 +148,7 @@ impl Store {
         now: i64,
     ) -> Result<()> {
         let token = token.to_owned();
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE auth_tokens SET account_id = ?2 WHERE token = ?1 AND expires_at > ?3 \
                        AND (account_id IS NULL OR account_id = ?2)";
             changed(
@@ -168,7 +168,7 @@ impl Store {
         now: i64,
     ) -> Result<Option<ApiSession>> {
         let (token, session_key) = (token.to_owned(), session_key.to_owned());
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "DELETE FROM auth_tokens WHERE token = ?1 AND expires_at > ?2 \
                        AND account_id IS NOT NULL RETURNING account_id, api_key";
             let found: Option<(AccountId, String)> = tx
@@ -192,7 +192,8 @@ impl Store {
 
     /// Stores a session key directly, for `auth.getMobileSession`.
     pub async fn create_api_session(&self, session: ApiSession) -> Result<()> {
-        self.write(move |tx| insert_api_session(tx, &session)).await
+        self.write_auxiliary(move |tx| insert_api_session(tx, &session))
+            .await
     }
 
     /// Looks up a session key.

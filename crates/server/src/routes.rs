@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -53,17 +53,54 @@ async fn api(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let mut params = Params::new().with_urlencoded(query.unwrap_or_default().as_bytes());
+    let query = query.unwrap_or_default();
+    let ingress = query.len() + body.len();
+    let mut params = Params::new().with_urlencoded(query.as_bytes());
     if method == Method::POST && is_form(&headers) {
         params = params.with_urlencoded(&body);
     }
-    let reply = dispatcher.dispatch(&params).await;
+    let (reply, owner) = dispatcher.dispatch_with_owner(&params).await;
     tracing::debug!(
         method = params.get("method").unwrap_or_default(),
         status = reply.status,
         "api request"
     );
-    respond(&reply, &headers)
+    let response = respond(&reply, &headers);
+    let mut meter = Meter::new(&dispatcher, owner, ingress);
+    if method != Method::HEAD {
+        meter.egress = response.body().size_hint().exact().unwrap_or_default();
+    }
+    response
+}
+
+// The export stream owns its meter so cancellation counts only chunks already produced.
+struct Meter {
+    store: lfm_store::Store,
+    owner: Option<lfm_store::AccountId>,
+    now: i64,
+    ingress: u64,
+    egress: u64,
+}
+
+impl Meter {
+    fn new(dispatcher: &Dispatcher, owner: Option<lfm_store::AccountId>, ingress: usize) -> Self {
+        Self {
+            store: dispatcher.services().store.clone(),
+            owner,
+            now: i64::try_from(lfm_api::clock::system_now()).unwrap_or(i64::MAX),
+            ingress: ingress as u64,
+            egress: 0,
+        }
+    }
+}
+
+impl Drop for Meter {
+    fn drop(&mut self) {
+        if let Some(owner) = self.owner {
+            self.store
+                .note_traffic(owner, self.now, self.ingress, self.egress);
+        }
+    }
 }
 
 /// Turns a reply into HTTP. Beyond what Last.fm sends, a success carries an `ETag`; a client
@@ -112,20 +149,36 @@ fn respond(reply: &Reply, request: &HeaderMap) -> Response {
 
 /// Streams a user's history as NDJSON, one store page at a time. A store failure midway
 /// aborts the response, so a client never takes a cut-off export for a complete one.
-async fn export(State(dispatcher): State<Arc<Dispatcher>>, RawQuery(query): RawQuery) -> Response {
-    let params = Params::new().with_urlencoded(query.unwrap_or_default().as_bytes());
-    let export = match dispatcher.export(&params).await {
+async fn export(
+    State(dispatcher): State<Arc<Dispatcher>>,
+    method: Method,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let query = query.unwrap_or_default();
+    let params = Params::new().with_urlencoded(query.as_bytes());
+    let (result, owner) = dispatcher.export_with_owner(&params).await;
+    let mut meter = Meter::new(&dispatcher, owner, query.len());
+    let export = match result {
         Ok(export) => export,
-        Err(reply) => return respond(&reply, &HeaderMap::new()),
+        Err(reply) => {
+            if method != Method::HEAD {
+                meter.egress = reply.body.bytes().len() as u64;
+            }
+            return respond(&reply, &HeaderMap::new());
+        }
     };
-    let chunks = futures_util::stream::unfold(export, |mut export| async move {
-        let chunk = export.next_chunk().await?;
-        let chunk = chunk.map_err(|error| {
-            tracing::error!(%error, "export failed");
-            std::io::Error::other(error)
+    let chunks =
+        futures_util::stream::unfold((export, meter), |(mut export, mut meter)| async move {
+            let chunk = export.next_chunk().await?;
+            if let Ok(bytes) = &chunk {
+                meter.egress += bytes.len() as u64;
+            }
+            let chunk = chunk.map_err(|error| {
+                tracing::error!(%error, "export failed");
+                std::io::Error::other(error)
+            });
+            Some((chunk, (export, meter)))
         });
-        Some((chunk, export))
-    });
     let mut response = Body::from_stream(chunks).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(NDJSON));

@@ -4,28 +4,19 @@ A self-hosted copy of the Last.fm API. It imports your scrobbles into SQLite, ke
 and answers the same requests as `ws.audioscrobbler.com/2.0/`. Change the base URL and API key
 in any Last.fm app, and your history comes back in milliseconds, with no rate limit.
 
-![Last.fm and fastfm fetching the same 160,000-scrobble history side by side](docs/media/race.gif)
-
-Both sides fetch the same history, 200 scrobbles per request. After 20 seconds, Last.fm has sent
-3,800 scrobbles in 16.8 s of request time. fastfm has sent 61,800 in 1 s, and what holds it back
-is the browser drawing the list. Run the race yourself at `/demo/live` on your instance.
-
-| Case | fastfm | Last.fm |
-|---|---|---|
-| Newest 500 scrobbles | 2 ms | 1.8–4.9 s |
-| 20 mixed requests in a row | 73 ms | 30 s |
-| Load test, 15 users, 1.78M scrobbles | 48,000–59,000 req/s | – |
-
 ## What it serves
 
 - **Your listening data** (recent tracks, top lists, charts, loved tracks, library) comes from
-  local data and matches Last.fm field for field.
+  local data. The fixture suite checks it against recorded Last.fm responses.
 - **Catalogue data** (artist and track info, tags, charts, search) is fetched from Last.fm once,
-  then cached.
+  then cached. FastFM compresses large cached responses with zstd as it refreshes them.
 - **Scrobbles and loves** are saved locally, then forwarded to Last.fm.
 
-It passes 381 of 420 recorded Last.fm responses. Most of the rest change on Last.fm between two
-calls. See [docs/api.md](docs/api.md#limits-and-known-differences).
+The [full-history baseline](conformance/expected.txt) covers 410 of 420 recorded responses.
+CI replays all 420 cases twice using the 1,000 plays available in Git. It checks for
+[regressions](conformance/README.md#offline-ci) with an empty cache and again with a warm cache.
+Generated links encode literal plus signs as `%252B`. During playback, extended recent tracks
+keep the artist path from Last.fm's track link. See [docs/api.md](docs/api.md#limits-and-known-differences).
 
 ## Run it
 
@@ -50,6 +41,34 @@ curl 'http://localhost:3055/2.0/?method=user.getRecentTracks&user=YOU&api_key=YO
 
 To serve it publicly, set `LFM_PUBLIC_URL`, `LFM_TRUST_PROXY` and `LFM_SETUP_TOKEN`. See
 [docs/operations.md](docs/operations.md) for every setting, HTTPS, backups and upgrades.
+
+## Scrobble storage
+
+FastFM updates only changed plays during sync and packs track counts by time range.
+On startup, FastFM backs up and verifies an existing database before applying pending
+migrations. It compacts older databases once and reclaims unused pages each minute.
+The backup stays beside the database. Use the [restore command](docs/operations.md#restore-a-backup)
+to recover to a new path. FastFM keeps disposable catalogue responses in a separate file.
+For the first upgrade, allow about three times the database size in free space for the
+backup and compaction. See [Upgrades and migrations](docs/operations.md#upgrades-and-migrations).
+
+## Admin
+
+Open **Admin** to see every account, its linked profile and its local scrobble count. Storage
+includes occupied SQLite pages in the main database and the catalogue cache. It excludes
+reusable pages, temporary write logs and backups.
+
+The account table shows 30 days of API requests, incoming query and body bytes, and outgoing
+body bytes after compression. Totals include exports and cache hits. They follow the owner of
+the API key, so a shared key combines traffic from everyone who uses it.
+
+The second table shows who requested each other Last.fm profile over the last 30 UTC dates.
+It includes profiles outside the instance. Successful user and library reads count even on
+cache hits. Catalogue requests count only when FastFM finds the local profile and its music data.
+Linking a profile clears your earlier requests for it. Use **Show more** to load another 50 rows.
+
+The Angular app uses the local Ruby UI 0.1.0 package in `web/vendor/`. The web and Docker
+builds use the same archive and need no separate Ruby UI checkout.
 
 ## Docs
 

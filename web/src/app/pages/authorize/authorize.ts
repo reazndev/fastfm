@@ -7,6 +7,7 @@ import {
   resource,
   signal,
 } from '@angular/core';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { AppAuthService } from '../../api/app-auth.service';
 import { ApiError } from '../../api/api-error';
@@ -18,7 +19,7 @@ import { Loading } from '../../shared/loading';
 @Component({
   selector: 'app-authorize-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorNotice, Loading],
+  imports: [RubyButton, ErrorNotice, Loading],
   templateUrl: './authorize.html',
 })
 export class AuthorizePage {

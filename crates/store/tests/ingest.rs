@@ -266,3 +266,40 @@ async fn tracks_keep_artist_spellings_that_differ_in_case_apart() {
     );
     assert_aggregates_match(&db.raw());
 }
+
+#[tokio::test]
+async fn replay_skips_unchanged_rows_even_when_one_play_changes() {
+    let db = TestDb::new();
+    let id = user(&db.store, "listener").await;
+    let range = TimeRange::new(T0, T0 + 20);
+    let mut plays = vec![
+        scrobble(T0 + 5, "A", "X", "One"),
+        scrobble(T0, "B", "Y", "Two"),
+        scrobble(T0 + 5, "A", "X", "Three"),
+    ];
+    db.store
+        .replace_window(id, range, plays.clone())
+        .await
+        .unwrap();
+    db.raw()
+        .execute_batch(
+            "CREATE TRIGGER keep_first BEFORE DELETE ON scrobbles WHEN OLD.seq = 0
+         BEGIN SELECT RAISE(ABORT, 'rewrote an unchanged play'); END;",
+        )
+        .unwrap();
+    db.store
+        .replace_window(id, range, plays.clone())
+        .await
+        .unwrap();
+    plays.pop();
+    plays.push(scrobble(T0 + 5, "C", "Z", "Four"));
+    db.store.replace_window(id, range, plays).await.unwrap();
+    let page = db
+        .store
+        .recent_tracks(id, range, Page::new(1, 10))
+        .await
+        .unwrap();
+    assert_eq!(page.total, 3);
+    assert!(page.items.iter().any(|s| s.track.name == "Four"));
+    assert_aggregates_match(&db.raw());
+}

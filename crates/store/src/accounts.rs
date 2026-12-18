@@ -76,7 +76,8 @@ impl Store {
         now: i64,
     ) -> Result<Account> {
         let (name, hash) = (name.to_owned(), password_hash.to_owned());
-        self.write(move |tx| create(tx, &name, &hash, now)).await
+        self.write_auxiliary(move |tx| create(tx, &name, &hash, now))
+            .await
     }
 
     /// Looks up an account by id.
@@ -93,12 +94,23 @@ impl Store {
 
     /// Lists accounts, oldest first, optionally only those with `status`.
     pub async fn list_accounts(&self, status: Option<AccountStatus>) -> Result<Vec<Account>> {
+        self.read(move |conn| accounts(conn, status)).await
+    }
+
+    /// Accounts with the local scrobble count of each linked profile in the same snapshot.
+    pub async fn account_totals(
+        &self,
+        status: Option<AccountStatus>,
+    ) -> Result<Vec<(Account, u64)>> {
         self.read(move |conn| {
             let sql = format!(
-                "SELECT {COLUMNS} FROM accounts WHERE ?1 IS NULL OR status = ?1 ORDER BY id"
+                "SELECT a.*, coalesce(u.playcount, 0)
+                 FROM (SELECT {COLUMNS} FROM accounts WHERE ?1 IS NULL OR status = ?1) a
+                 LEFT JOIN users u ON u.name_fold = lfm_fold(a.lastfm_user) ORDER BY a.id"
             );
             let mut stmt = conn.prepare_cached(&sql)?;
-            let rows = stmt.query_map([status], account_from_row)?;
+            let rows =
+                stmt.query_map([status], |row| Ok((account_from_row(row)?, row.get(10)?)))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
         .await
@@ -106,13 +118,15 @@ impl Store {
 
     /// Activates a pending account.
     pub async fn approve_account(&self, id: AccountId) -> Result<()> {
-        self.write(move |tx| set_status(tx, id, &[AccountStatus::Pending], AccountStatus::Active))
-            .await
+        self.write_auxiliary(move |tx| {
+            set_status(tx, id, &[AccountStatus::Pending], AccountStatus::Active)
+        })
+        .await
     }
 
     /// Deletes a pending account.
     pub async fn reject_account(&self, id: AccountId) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "DELETE FROM accounts WHERE id = ?1 AND status = 'pending'";
             changed(tx.prepare_cached(sql)?.execute([id])?)
         })
@@ -121,7 +135,7 @@ impl Store {
 
     /// Disables an account. The last active admin cannot be disabled.
     pub async fn disable_account(&self, id: AccountId) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             guard_last_admin(tx, id)?;
             let from = [AccountStatus::Pending, AccountStatus::Active];
             set_status(tx, id, &from, AccountStatus::Disabled)
@@ -131,13 +145,15 @@ impl Store {
 
     /// Re-activates a disabled account.
     pub async fn enable_account(&self, id: AccountId) -> Result<()> {
-        self.write(move |tx| set_status(tx, id, &[AccountStatus::Disabled], AccountStatus::Active))
-            .await
+        self.write_auxiliary(move |tx| {
+            set_status(tx, id, &[AccountStatus::Disabled], AccountStatus::Active)
+        })
+        .await
     }
 
     /// Changes an account's role. The last active admin cannot lose the role.
     pub async fn set_role(&self, id: AccountId, role: Role) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             if role != Role::Admin {
                 guard_last_admin(tx, id)?;
             }
@@ -150,7 +166,7 @@ impl Store {
     /// Replaces an account's password hash.
     pub async fn set_password_hash(&self, id: AccountId, password_hash: &str) -> Result<()> {
         let hash = password_hash.to_owned();
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE accounts SET password_hash = ?2 WHERE id = ?1";
             changed(tx.prepare_cached(sql)?.execute(params![id, hash])?)
         })
@@ -160,7 +176,9 @@ impl Store {
     /// Links or unlinks a Last.fm username. Fails with `NameTaken` when another account links
     /// the same user.
     pub async fn link_lastfm(&self, id: AccountId, lastfm_user: Option<String>) -> Result<()> {
-        self.write(move |tx| {
+        // Attribute pending reads against the link that was active when they arrived.
+        self.flush_key_usage().await?;
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE accounts SET lastfm_user = ?2 WHERE id = ?1";
             match tx.prepare_cached(sql)?.execute(params![id, lastfm_user]) {
                 Err(rusqlite::Error::SqliteFailure(e, _))
@@ -169,7 +187,12 @@ impl Store {
                     Err(StoreError::NameTaken)
                 }
                 rows => changed(rows?),
-            }
+            }?;
+            tx.execute(
+                "DELETE FROM profile_requests WHERE account_id = ?1 AND profile = ?2",
+                params![id, lastfm_user],
+            )?;
+            Ok(())
         })
         .await
     }
@@ -180,7 +203,7 @@ impl Store {
         id: AccountId,
         creds: LastfmCredentials,
     ) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql =
                 "UPDATE accounts SET own_key = ?2, own_secret = ?3, lastfm_sk = ?4 WHERE id = ?1";
             let values = params![id, creds.api_key, creds.secret, creds.session_key];
@@ -250,6 +273,13 @@ fn guard_last_admin(conn: &Connection, id: AccountId) -> Result<()> {
         return Err(StoreError::LastAdmin);
     }
     Ok(())
+}
+
+fn accounts(conn: &Connection, status: Option<AccountStatus>) -> Result<Vec<Account>> {
+    let sql = format!("SELECT {COLUMNS} FROM accounts WHERE ?1 IS NULL OR status = ?1 ORDER BY id");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([status], account_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 fn account_from_row(row: &Row<'_>) -> rusqlite::Result<Account> {

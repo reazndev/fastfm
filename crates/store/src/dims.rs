@@ -252,7 +252,8 @@ pub(crate) fn entity_at(row: &Row<'_>, at: usize) -> rusqlite::Result<Entity> {
 /// its `+noredirect` if it has one. Last.fm never takes it from the artist itself, whose URL can
 /// differ in spelling. Of about 7,800 items checked on 2026-11-13, one did not follow this: a
 /// `+noredirect` track URL with a plain artist URL, against eight that kept it.
-fn artist_url_of(item_url: &str) -> Option<String> {
+#[must_use]
+pub fn artist_url_of(item_url: &str) -> Option<String> {
     const MUSIC: &str = "/music/";
     const NOREDIRECT: &str = "+noredirect/";
     let (base, path) = item_url.split_once(MUSIC)?;

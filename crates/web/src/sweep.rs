@@ -13,6 +13,9 @@ pub(crate) async fn once(state: &AppState) {
     if let Err(error) = state.store.purge_expired_sessions(now).await {
         tracing::warn!(%error, "purging expired sessions failed");
     }
+    if let Err(error) = state.store.purge_request_totals(now).await {
+        tracing::warn!(%error, "purging profile request counts failed");
+    }
     state.auth_states.purge(now);
 }
 

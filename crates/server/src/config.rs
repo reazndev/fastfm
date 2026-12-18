@@ -49,9 +49,6 @@ pub struct Config {
     /// of a followed user's top artists, albums and tracks get `getInfo` pre-warmed, and the
     /// pause after each call.
     pub prewarm: PrewarmConfig,
-    /// `LFM_DEMO_MAX_SCROBBLES`: the largest history the speed comparison's demo import copies
-    /// (default 2,000,000).
-    pub demo_max_scrobbles: Option<u64>,
     /// `LFM_CACHE_MB` (default 128): memory for rendered responses and their compressed
     /// copies, in MiB. 0 turns the response cache off.
     pub cache_bytes: u64,
@@ -143,7 +140,6 @@ impl Config {
             trust_proxy: flag(&lookup, "LFM_TRUST_PROXY")?,
             setup_token: lookup("LFM_SETUP_TOKEN").filter(|token| !token.trim().is_empty()),
             prewarm,
-            demo_max_scrobbles: number(&lookup, "LFM_DEMO_MAX_SCROBBLES")?,
             cache_bytes: number(&lookup, "LFM_CACHE_MB")?
                 .unwrap_or(DEFAULT_CACHE_MB)
                 .saturating_mul(1 << 20),
@@ -313,7 +309,6 @@ mod tests {
             | "LFM_DB_CACHE_MB"
             | "LFM_DB_MMAP_MB"
             | "LFM_UPSTREAM_MISSES_PER_SECOND" => None,
-            "LFM_DEMO_MAX_SCROBBLES" => Some("5000".into()),
             "LFM_CACHE_MB" => Some("64".into()),
             "LFM_PUBLIC_URL" => Some("https://fm.example.org".into()),
             "LFM_TRUST_PROXY" => Some("true".into()),
@@ -337,7 +332,6 @@ mod tests {
         assert_eq!((key.key.as_str(), key.secret.as_str()), ("k", "k"));
         assert_eq!(config.lastfm_keys, [ApiKey::new("a"), ApiKey::new("b")]);
         assert_eq!(config.follow, ["alice"]);
-        assert_eq!(config.demo_max_scrobbles, Some(5000));
         assert_eq!(config.cache_bytes, 64 << 20);
         assert_eq!(
             (config.cookies, config.trust_proxy),

@@ -178,6 +178,10 @@ pub struct Forward {
 }
 
 impl Forward {
+    pub(crate) fn flight_id(&self) -> (EntryId, Option<lfm_upstream::ApiKey>) {
+        (self.id(), self.api_key.clone())
+    }
+
     /// The request for `method` with the client's parameters, minus the ones that stay here.
     #[must_use]
     pub fn new(method: &'static Forwarded, params: &Params, format: Format) -> Self {

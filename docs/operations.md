@@ -13,19 +13,18 @@ directory for any variable the environment does not set.
 | `LFM_BIND` | `0.0.0.0:3055` | Address and port to listen on. |
 | `LFM_DATA_DIR` | `/data` | Directory for the database and `secrets.key`. |
 | `LFM_DB` | `lfm.db` in the data directory | Path of the SQLite database. |
-| `LASTFM_API_KEYS` | none | Last.fm API keys, comma separated: the instance key pool for imports, sync, the catalogue cache and the speed page. Without keys, only accounts with their own key can sync, and a catalogue request not yet cached uses the own key of the account behind the calling API key (error 16 when it has none). |
+| `LASTFM_API_KEYS` | none | Last.fm API keys, comma separated: the instance key pool for imports, sync and the catalogue cache. Without keys, only accounts with their own key can sync, and a catalogue request not yet cached uses the own key of the account behind the calling API key (error 16 when it has none). |
 | `LASTFM_API_SECRET` | none | Shared secret of the first key in `LASTFM_API_KEYS`. Needed for Last.fm web auth and forwarded writes of accounts without their own key. |
 | `LFM_PUBLIC_URL` | none | Where browsers reach the instance, such as `https://fm.example.org`. Used for the Last.fm web auth callback; without it the request's `Host` header is used. |
 | `LFM_TRUST_PROXY` | `false` | Trust `X-Forwarded-For` and `X-Forwarded-Proto` from a reverse proxy. The login rate limit then uses the rightmost `X-Forwarded-For` entry, the one the proxy added. Leave off when clients connect directly. |
 | `LFM_SETUP_TOKEN` | none | When set, the first sign-up must give this token to become the admin. The sign-up screen asks for it while no account exists. |
 | `LFM_SECURE_COOKIES` | `auto` | `auto`, `always` or `never`. `auto` sets `Secure` on the login cookie when `LFM_PUBLIC_URL` is HTTPS, or else when the request came over HTTPS. |
-| `LFM_CACHE_MB` | `128` | Memory for rendered responses and their compressed copies, in MiB. `0` turns the response cache off. |
+| `LFM_CACHE_MB` | `128` | Memory for cache keys, rendered responses and their compressed copies, in MiB. `0` turns the response cache off. |
 | `LFM_DB_READERS` | one per CPU | SQLite read connections, each on its own thread. |
 | `LFM_DB_CACHE_MB` | `8` | SQLite page cache per connection, in MiB. |
 | `LFM_DB_MMAP_MB` | `0` | SQLite memory map per connection, in MiB. |
 | `LFM_PREWARM_RANKS` | `2000` | How many of a user's top artists, albums and tracks get `getInfo` fetched ahead of time. |
 | `LFM_PREWARM_INTERVAL_MS` | `1000` | Pause after each pre-warm call. |
-| `LFM_DEMO_MAX_SCROBBLES` | `2000000` | Largest history the speed page will import for a user who is not mirrored. |
 | `RUST_LOG` | `info` | Log filter, in `tracing` syntax. |
 | `LFM_FOLLOW` | none | Development: Last.fm users to import and keep in sync besides linked ones. |
 | `LFM_NOW` | none | Development and tests: freeze the clock at this Unix time. Turns sync off. |
@@ -80,8 +79,11 @@ import then fails with a message and is retried once a day, in case the profile 
 - **Reconcile** compares scrobble counts per time slice with Last.fm once a day and replaces the
   slices that differ, which catches scrobbles deleted on Last.fm.
 - **Local methods** read SQLite through rollup tables (1, 8 and 64-day buckets), and the
-  rendered bytes are cached per user until the next new scrobble.
-- **Catalogue cache** stores Last.fm's answer byte for byte. An expired answer is served at once
+  rendered bytes are cached per user and data version. Recent tracks also check playback.
+  Matching requests share a render after each caller passes authorization. Rolling charts
+  include the request second in the cache key. Weekly chart lists change at Sunday noon UTC.
+- **Catalogue cache** preserves Last.fm's response bytes. On insert or refresh, FastFM tries
+  zstd on bodies from 1 KiB to 32 MiB and keeps the smaller version. An expired answer is served at once
   and refreshed in the background. **Pre-warm** fetches `getInfo` for each user's most-played
   entities after the import.
 - **Write-through** stores a scrobble or love locally, answers the client, and forwards it to
@@ -97,7 +99,9 @@ Everything lives in `LFM_DATA_DIR` (`/data` in the Docker image, a volume in
 
 | File | Contents |
 |---|---|
-| `lfm.db` | The SQLite database: scrobbles, aggregates, accounts, API keys, sessions, jobs, the write outbox and the Last.fm response cache. |
+| `lfm.db` | The SQLite database: scrobbles, aggregates, accounts, API keys, sessions, jobs, the write outbox. |
+| `lfm.db.cache` | Disposable Last.fm responses. This separate database has its own write log and worker. If it cannot open, FastFM logs a warning and uses memory caching. |
+| `lfm.db.pre-upgrade` | The latest verified snapshot before a schema upgrade. |
 | `lfm.db-wal`, `lfm.db-shm` | SQLite's write-ahead log and its index. The database runs in WAL mode, so recent writes can sit in the `-wal` file until a checkpoint. |
 | `secrets.key` | A 32-byte key, created on first start with owner-only permissions. It encrypts the Last.fm shared secrets and session keys that accounts store. |
 
@@ -124,23 +128,115 @@ Do not copy `lfm.db` alone while the server runs: the newest writes may still be
 
 Copy `secrets.key` along with the database. It does not change after it is created.
 
-The response cache in memory and the Last.fm answers in `upstream_cache` are rebuilt on demand,
-so a restored backup only costs some Last.fm requests to warm up again.
+FastFM rebuilds the response cache on demand. The disk cache has a 512 MiB budget for occupied
+pages, including indexes. A write or maintenance pass can evict up to 64 of the oldest entries.
+If the new response still cannot fit, FastFM skips it. On Unix, cache writes also leave 64 MiB
+of free space for normal writes. The cache file and its write log can temporarily use more disk
+space than the occupied pages shown in Admin.
+
+### Automatic compaction
+
+New databases start with incremental cleanup enabled. For an older database, FastFM runs a
+one-time SQLite `VACUUM` after migrations, before accepting requests. It can take minutes on
+large histories. The container gives the health check five minutes of startup grace. Allow
+more time in your deployment settings if your database needs it.
+
+The temporary copy and the write log each need roughly the size of the data in use. Leave
+at least twice that space free if both share a disk. Docker sets `SQLITE_TMPDIR=/data`.
+Outside Docker, set `SQLITE_TMPDIR` to a private writable directory on the same protected
+storage as your data. Otherwise SQLite chooses its own temporary directory.
+
+On Unix, FastFM checks free space on both filesystems. If the check fails or compaction
+cannot finish, FastFM logs a warning, continues startup and retries on the next start.
+The migration and compaction are separate operations. A migration failure still stops startup.
+
+After conversion, maintenance reclaims up to 256 pages per minute, about 1 MiB with the default
+page size. Smaller amounts stay available for new writes. Readers can delay when the file
+shrinks. A full rebuild does not run on each restart.
+
+### Make a compact copy
+
+For a compact backup or to reclaim space immediately after a large deletion,
+make a copy from a checkout of this project. Use a private
+directory and run the command as the account that owns the database. Leave enough free space
+for another copy.
+
+```sh
+cargo run --release -p lfm-store --example compact -- /data/lfm.db /data/compact.db
+```
+
+The tool opens the source read-only, runs `VACUUM INTO`, and checks database integrity and
+foreign keys. It refuses to overwrite an existing output file. The original stays in place.
+A live copy is a snapshot and misses later writes.
+
+To use the copy as the active database, stop FastFM **before** making the copy and keep it
+stopped through the swap. Back up the data directory, including `secrets.key`. Move the old
+`lfm.db` and any matching `-wal`, `-shm` and `-journal` files together to a separate directory.
+Rename the compact copy to `lfm.db`, check ownership and restart FastFM. Keep the backup until
+you have verified the account and play counts.
 
 ## Upgrades and migrations
 
-1. Back up the data directory.
-2. Build the new image (`docker build -t lfm-mirror .` or `docker compose build`).
-3. Restart the container.
+Deploy the new build and restart FastFM. No separate backup or migration command is needed.
+For the first upgrade with compaction, plan for about three times the database size in free
+space on a shared disk. The backup uses one copy and compaction can use two more.
 
-On start the server applies any pending migrations from `migrations/` in order, each in its own
-transaction, and logs `applied database migration`. `PRAGMA user_version` records how many have
-run. Migrations only move forward: to go back to an older version, restore the backup taken
-before the upgrade.
+FastFM skips the backup on a fresh install or when the schema is current. Otherwise it takes
+a snapshot before the first migration, including committed writes still in the WAL. It checks
+the copy for corruption and broken foreign keys before replacing the previous backup. Reserve
+`<database>.pre-upgrade` for FastFM. The default in Docker is `/data/lfm.db.pre-upgrade`.
+
+FastFM reserves the adjacent `.pre-upgrade.tmp` directory for the copy in progress.
+Protect the backup like the live database. It can retain deleted accounts and old session
+keys. On Unix only the owner can read it. On Windows restrict access to the data directory.
+You can delete the backup once you no longer need to roll back.
+
+If the backup fails, startup stops before migration. FastFM applies all pending migrations
+in one transaction. If any step fails, SQLite rolls back the batch. Fix the logged error and
+restart. A successful upgrade logs `verified database backup` and then
+`applied database migration` for each step.
+
+FastFM checks the database version before changing journal mode. It refuses newer schemas.
+Older releases without this guard can still start against an incompatible database. Restore
+the matching backup before rolling back the binary.
+
+Migration 0014 converts the track counts for time ranges in one transaction. The raw plays
+stay in place. Allow space for the new counts and write log during migration, followed by
+[automatic compaction](#automatic-compaction). The file may grow temporarily even as the
+Admin storage total drops. Migration 0015 discards the old response cache. The first upgrade
+backup still includes those cached responses. Future snapshots exclude the separate cache.
+Migration 0016 removes an unused artist index and three unused count tables. It keeps every play.
+If incremental cleanup is already active, free pages return to the filesystem over time.
 
 Imports, live sync and pre-warming keep their progress in the database. After a restart, an
 unfinished import continues from the last window it saved. The server stops cleanly on `SIGTERM`
 or Ctrl-C.
+
+On Unix, imports pause when the data volume has less than 64 MiB free. FastFM checks again
+every minute by default and resumes automatically. This reserve leaves room for normal writes.
+It cannot predict the size of a full import or account for every filesystem quota.
+Use `RUST_LOG=info,lfm_store::queue=trace` to log worker queue depth and wait time.
+
+### Restore a backup
+
+Stop FastFM and any standalone sync process. Use a trusted FastFM backup with the matching
+`secrets.key`. Run the current binary as the server user. Choose an unused output path.
+
+```sh
+lfm-mirror restore /data/lfm.db.pre-upgrade /data/restored.db
+# With the current image in Compose
+docker compose run --rm --no-deps fastfm restore /data/lfm.db.pre-upgrade /data/restored.db
+```
+
+Use one command. FastFM verifies integrity, foreign keys, schema version and play count before
+publishing the restored file. It refuses to replace a file or use a path with a SQLite log
+or shared-memory file. The restored database keeps its original schema. On Unix the output
+is owner-only. Keep the original data directory until you have checked the restored instance.
+
+Start the matching release with `LFM_DB=/data/restored.db` and the original data directory.
+If reusing a filename, first move its database, cache and all associated `-wal`, `-shm` and
+`-journal` files aside while stopped. A restore loses writes made after the snapshot.
+Keep [separate backups](#backup) of the database and key for recovery from disk failure.
 
 `GET /healthz` answers `ok` when the server is up; the Docker image uses it as its health check.
 

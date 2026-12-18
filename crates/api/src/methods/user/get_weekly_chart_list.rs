@@ -4,11 +4,7 @@ use async_trait::async_trait;
 use lfm_core::{ApiError, Node, Params, Response, Style};
 
 use crate::method::{Context, Method};
-use crate::methods::shared::{cache_user, mirrored_user};
-
-/// Sun 2005-02-13 12:00 UTC, where Last.fm's list starts for every user.
-const FIRST_WEEK: u64 = 1_108_296_000;
-const WEEK: u64 = 604_800;
+use crate::methods::shared::{FIRST_WEEK, WEEK, cache_user, completed_weeks, mirrored_user};
 
 /// `user.getWeeklyChartList`. One of the methods on Last.fm's modern backend.
 #[derive(Debug, Clone, Copy, Default)]
@@ -51,7 +47,5 @@ impl Method for GetWeeklyChartList {
 /// The start of every whole week, Sunday noon to Sunday noon UTC, that ended by `now`. The list
 /// does not depend on the user: it starts in 2005 even for users who registered later.
 fn weeks(now: u64) -> impl Iterator<Item = u64> {
-    (FIRST_WEEK..)
-        .step_by(usize::try_from(WEEK).unwrap_or(usize::MAX))
-        .take_while(move |from| from + WEEK <= now)
+    (0..completed_weeks(now)).map(|week| FIRST_WEEK + week * WEEK)
 }

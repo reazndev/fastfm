@@ -5,6 +5,7 @@
 //! Environment:
 //! - `LFM_BENCH_USERS` (20) and `LFM_BENCH_SCROBBLES` (1500000) set the size.
 //! - `LFM_BENCH_DIR` is where the temporary database goes (the system temp dir by default).
+//! - `LFM_BENCH_STORAGE=1` reports used SQLite bytes after enrichment and skips query timings.
 //! - `LFM_BENCH_DB` names a database file to keep and reuse between runs instead.
 //!
 //! After loading, every user gets a library as large as a real one (every album moved, one
@@ -240,6 +241,14 @@ async fn run_queries(store: &Store, users: &[(UserId, i64)]) {
         started.elapsed().as_secs_f64()
     );
     enrich(store, users).await;
+
+    if std::env::var("LFM_BENCH_STORAGE").as_deref() == Ok("1") {
+        match store.database_bytes().await {
+            Ok(bytes) => println!("SQLite pages in use after enrichment: {bytes} bytes"),
+            Err(error) => println!("storage measurement failed: {error}"),
+        }
+        return;
+    }
 
     time_history(store, &pick, &end).await;
     time_top_lists(store, &pick, &end, now).await;

@@ -11,7 +11,7 @@
 
 mod apply;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -100,10 +100,11 @@ impl Store {
     /// count now.
     pub async fn library_inputs(&self, user: UserId) -> Result<LibraryInputs> {
         self.read(move |conn| {
+            let (tracks, artists) = track_inputs(conn, user)?;
             Ok(LibraryInputs {
-                artists: scrobbled(conn, user, Kind::Artist)?,
-                albums: scrobbled(conn, user, Kind::Album)?,
-                tracks: scrobbled(conn, user, Kind::Track)?,
+                artists,
+                albums: album_inputs(conn, user)?,
+                tracks,
                 artist_targets: artist_targets(conn, user)?,
             })
         })
@@ -122,30 +123,53 @@ impl Store {
     }
 }
 
-fn scrobbled(conn: &Connection, user: UserId, kind: Kind) -> Result<Vec<Scrobbled>> {
-    let plays = |word: &str| {
-        format!(
-            "(SELECT {word}_id AS id, count(*) AS n FROM scrobbles \
-             WHERE user_id = ?1 AND {word}_id IS NOT NULL GROUP BY {word}_id) x"
-        )
-    };
-    let sql = match kind {
-        Kind::Artist => format!(
-            "SELECT a.id, a.name, a.name, NULL, x.n FROM {} JOIN artists a ON a.id = x.id",
-            plays("artist")
-        ),
-        Kind::Album => format!(
-            "SELECT e.id, ar.name, e.name, e.image, x.n FROM {} JOIN albums e ON e.id = x.id \
-             JOIN artists ar ON ar.id = e.artist_id",
-            plays("album")
-        ),
-        Kind::Track => format!(
-            "SELECT e.id, e.artist_spelling, e.name, NULL, x.n FROM {} \
-             JOIN tracks e ON e.id = x.id",
-            plays("track")
-        ),
-    };
-    let mut stmt = conn.prepare(&sql)?;
+// Count each track once. The raw artist ID groups spelling variants before library remaps.
+fn track_inputs(conn: &Connection, user: UserId) -> Result<(Vec<Scrobbled>, Vec<Scrobbled>)> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.artist_spelling, t.name, x.n, a.id, a.name
+         FROM (SELECT track_id, count(*) AS n FROM scrobbles
+               WHERE user_id = ?1 GROUP BY track_id) x
+         JOIN tracks t ON t.id = x.track_id JOIN artists a ON a.id = t.artist_id",
+    )?;
+    let mut artists = BTreeMap::<i64, Scrobbled>::new();
+    let mut tracks = Vec::new();
+    let mut rows = stmt.query([user])?;
+    while let Some(row) = rows.next()? {
+        let plays = count(row.get(3)?);
+        tracks.push(Scrobbled {
+            id: row.get(0)?,
+            artist: row.get(1)?,
+            name: row.get(2)?,
+            image: None,
+            plays,
+        });
+        let id = row.get(4)?;
+        match artists.entry(id) {
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().plays += plays;
+            }
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let name: String = row.get(5)?;
+                entry.insert(Scrobbled {
+                    id,
+                    artist: name.clone(),
+                    name,
+                    image: None,
+                    plays,
+                });
+            }
+        }
+    }
+    Ok((tracks, artists.into_values().collect()))
+}
+
+fn album_inputs(conn: &Connection, user: UserId) -> Result<Vec<Scrobbled>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.id, ar.name, e.name, e.image, x.n
+         FROM (SELECT album_id, count(*) AS n FROM scrobbles
+               WHERE user_id = ?1 AND album_id IS NOT NULL GROUP BY album_id) x
+         JOIN albums e ON e.id = x.album_id JOIN artists ar ON ar.id = e.artist_id",
+    )?;
     let rows = stmt.query_map([user], |row| {
         Ok(Scrobbled {
             id: row.get(0)?,

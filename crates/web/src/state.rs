@@ -13,8 +13,6 @@ use crate::attempts::Attempts;
 use crate::auth_states::AuthStates;
 use crate::config::WebConfig;
 use crate::crypto::Vault;
-use crate::demo::Demo;
-use crate::error::WebError;
 use crate::password::Passwords;
 
 /// The handlers' shared state. Cheap to clone.
@@ -30,8 +28,6 @@ pub(crate) struct Inner {
     pub(crate) vault: Vault,
     pub(crate) passwords: Passwords,
     pub(crate) config: WebConfig,
-    /// The speed comparison, when configured.
-    demo: Option<Demo>,
     /// Limits on password guessing, the web form and `auth.getMobileSession` together.
     pub(crate) attempts: Attempts,
     /// Started Last.fm web auth flows.
@@ -48,21 +44,9 @@ impl AppState {
             vault: parts.vault,
             passwords: parts.passwords,
             config: parts.config,
-            demo: parts.demo,
             attempts: Attempts::new(),
             auth_states: AuthStates::default(),
         }))
-    }
-
-    /// The speed comparison, or an error when this instance has none.
-    pub(crate) fn demo(&self) -> Result<&Demo, WebError> {
-        self.demo.as_ref().ok_or_else(|| {
-            WebError::new(
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "demo_unavailable",
-                "The speed comparison needs a Last.fm API key on this server.",
-            )
-        })
     }
 
     /// Reloads the dispatcher's key map, so a new, revoked or disabled key takes effect now
@@ -84,7 +68,6 @@ pub(crate) struct Parts {
     pub(crate) vault: Vault,
     pub(crate) passwords: Passwords,
     pub(crate) config: WebConfig,
-    pub(crate) demo: Option<Demo>,
 }
 
 impl Deref for AppState {

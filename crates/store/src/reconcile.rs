@@ -36,7 +36,7 @@ impl Store {
 
     /// Records that reconciliation checked `user` at `at`.
     pub async fn set_reconciled_at(&self, user: UserId, at: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE users SET reconciled_at = ?2 WHERE id = ?1";
             tx.prepare_cached(sql)?.execute(params![user, at])?;
             Ok(())
@@ -52,7 +52,7 @@ impl Store {
         mismatch: UpstreamMismatch,
         forget_before: i64,
     ) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "DELETE FROM upstream_mismatches WHERE user_id = ?1 AND seen_at < ?2";
             tx.prepare_cached(sql)?
                 .execute(params![user, forget_before])?;

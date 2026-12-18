@@ -70,7 +70,7 @@ pub struct OutboxSummary {
 impl Store {
     /// Adds a write, dropping the account's oldest rows beyond the limit.
     pub async fn enqueue_write(&self, entry: NewOutboxEntry, now: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "INSERT INTO outbox (account_id, method, payload, status, next_at, error, \
                        created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
             let e = &entry;
@@ -101,7 +101,7 @@ impl Store {
 
     /// Removes a write that reached Last.fm.
     pub async fn finish_write(&self, id: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             changed(
                 tx.prepare_cached("DELETE FROM outbox WHERE id = ?1")?
                     .execute([id])?,
@@ -113,7 +113,7 @@ impl Store {
     /// Counts a failed attempt and schedules the next one.
     pub async fn retry_write(&self, id: i64, next_at: i64, error: &str) -> Result<()> {
         let error = error.to_owned();
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE outbox SET attempts = attempts + 1, next_at = ?2, error = ?3 \
                        WHERE id = ?1";
             changed(
@@ -127,7 +127,7 @@ impl Store {
     /// Gives up on a write.
     pub async fn fail_write(&self, id: i64, error: &str) -> Result<()> {
         let error = error.to_owned();
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "UPDATE outbox SET status = 'failed', error = ?2 WHERE id = ?1";
             changed(tx.prepare_cached(sql)?.execute(params![id, error])?)
         })

@@ -164,18 +164,7 @@ async fn a_stale_entry_is_served_at_once_and_refreshed_once() {
     let fresh = answer(200, ARTIST_JSON, Duration::from_millis(200));
     mount(&server, "artist.getInfo", fresh).await;
     let store = Store::open_in_memory().unwrap();
-    let old = CachedResponse {
-        body: br#"{"artist":{"name":"old"}}"#.to_vec(),
-        status: 200,
-        content_type: "application/json".into(),
-        headers: "access-control-allow-origin: *".into(),
-        fetched_at: 1,
-        expires_at: 2,
-    };
-    store
-        .cache_put("artist.getinfo?artist=cher", "json", old)
-        .await
-        .unwrap();
+    seed_stale(&store).await;
     let d = dispatcher(store.clone(), &server);
     for _ in 0..5 {
         let reply = d.dispatch(&artist_info("Cher")).await;
@@ -419,4 +408,163 @@ async fn without_a_pool_or_an_own_key_a_miss_answers_16() {
     let reply = d.dispatch(&artist_info("Cher")).await;
     assert!(body(&reply).contains(r#""error":16"#), "{}", body(&reply));
     assert_eq!(calls(&server).await, 0);
+}
+
+#[tokio::test]
+async fn reports_external_profile_reads_including_cache_hits_but_not_errors() {
+    let server = MockServer::start().await;
+    let store = Store::open_in_memory().unwrap();
+    store.create_account("reader", "test", 0).await.unwrap();
+    let d = dispatcher(store.clone(), &server);
+    mount(
+        &server,
+        "artist.getInfo",
+        answer(200, ARTIST_JSON, Duration::ZERO),
+    )
+    .await;
+    let error = r#"{"error":6,"message":"User not found"}"#;
+    mount(&server, "user.getInfo", answer(200, error, Duration::ZERO)).await;
+    mount(
+        &server,
+        "user.getTopArtists",
+        answer(200, r#"{"topartists":{}}"#, Duration::ZERO),
+    )
+    .await;
+    let external = query(&[
+        ("method", "user.getTopArtists"),
+        ("user", "Guest"),
+        ("format", "json"),
+    ]);
+    let unverified = artist_info("Cher").with("username", "Invented");
+    let missing = query(&[
+        ("method", "user.getInfo"),
+        ("user", "Missing"),
+        ("format", "json"),
+    ]);
+    for source in [Source::Upstream, Source::Cache] {
+        assert_eq!(d.dispatch(&external).await.source, source);
+        assert_eq!(d.dispatch(&unverified).await.source, source);
+        assert_eq!(d.dispatch(&missing).await.source, source);
+    }
+    store.flush_key_usage().await.unwrap();
+    let now = i64::try_from(lfm_api::clock::system_now()).unwrap();
+    let counts = store.profile_requests(now).await.unwrap();
+    assert_eq!(counts.len(), 1);
+    assert_eq!(counts[0].profile, "Guest");
+    assert_eq!(counts[0].requests, 2);
+}
+
+#[tokio::test]
+async fn credential_errors_are_replayed_only_to_the_caller_and_never_cached() {
+    let server = MockServer::start().await;
+    let store = Store::open_in_memory().unwrap();
+    let pass = Passthrough::new(store.clone(), client(&server)).without_pool(Arc::new(OwnKeys));
+    let d = support::dispatcher(store.clone()).with_passthrough(pass);
+    for (status, error) in [(200, 4), (403, 10), (403, 26)] {
+        server.reset().await;
+        let raw = format!(r#"{{"error":{error},"message":"Credential error"}}"#);
+        mount(
+            &server,
+            "artist.getInfo",
+            answer(status, &raw, Duration::ZERO),
+        )
+        .await;
+        for _ in 0..2 {
+            let reply = d.dispatch(&artist_info("Cher")).await;
+            assert_eq!(
+                (reply.source, reply.status, body(&reply)),
+                (Source::Upstream, status, raw.as_str())
+            );
+        }
+        assert_eq!(calls(&server).await, 2);
+        assert!(
+            store
+                .cache_get("artist.getinfo?artist=cher", "json")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
+async fn concurrent_misses_with_different_own_keys_do_not_share_a_credential_error() {
+    #[derive(Debug)]
+    struct Keys;
+    #[async_trait::async_trait]
+    impl lfm_api::CallerKeys for Keys {
+        async fn lastfm_key(&self, id: i64) -> Option<ApiKey> {
+            Some(ApiKey::new(if id == 1 { "invalid" } else { "valid" }))
+        }
+    }
+    let server = MockServer::start().await;
+    let denied = r#"{"error":10,"message":"Invalid API key"}"#;
+    for (key, status, raw) in [("invalid", 403, denied), ("valid", 200, ARTIST_JSON)] {
+        Mock::given(query_param("api_key", key))
+            .respond_with(answer(status, raw, Duration::from_millis(80)))
+            .mount(&server)
+            .await;
+    }
+    let store = Store::open_in_memory().unwrap();
+    let pass = Passthrough::new(store, client(&server)).without_pool(Arc::new(Keys));
+    let caller = |account_id| lfm_api::Caller {
+        api_key: "local",
+        account_id,
+    };
+    let request = lfm_api::Forward::new(
+        lfm_api::passthrough::forwarded("artist.getInfo").unwrap(),
+        &artist_info("Cher"),
+        lfm_core::Format::Json,
+    );
+    let (bad, good) = tokio::join!(pass.get(&request, caller(1)), pass.get(&request, caller(2)));
+    assert_eq!(&*bad.unwrap().0.body, denied.as_bytes());
+    assert_eq!(&*good.unwrap().0.body, ARTIST_JSON.as_bytes());
+    let (cached, source) = pass.get(&request, caller(2)).await.unwrap();
+    assert_eq!(source, Source::Cache);
+    assert_eq!(&*cached.body, ARTIST_JSON.as_bytes());
+    assert_eq!(calls(&server).await, 2);
+}
+
+async fn seed_stale(store: &Store) {
+    let old = CachedResponse {
+        body: br#"{"artist":{"name":"old"}}"#.to_vec(),
+        status: 200,
+        content_type: "application/json".into(),
+        headers: "access-control-allow-origin: *".into(),
+        fetched_at: 1,
+        expires_at: 2,
+    };
+    store
+        .cache_put("artist.getinfo?artist=cher", "json", old)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_key_during_refresh_preserves_the_old_answer() {
+    let server = MockServer::start().await;
+    let denied = r#"{"error":26,"message":"Suspended"}"#;
+    mount(
+        &server,
+        "artist.getInfo",
+        answer(403, denied, Duration::ZERO),
+    )
+    .await;
+    let store = Store::open_in_memory().unwrap();
+    seed_stale(&store).await;
+    let pass = Passthrough::new(store.clone(), client(&server)).without_pool(Arc::new(OwnKeys));
+    let request = lfm_api::Forward::new(
+        lfm_api::passthrough::forwarded("artist.getInfo").unwrap(),
+        &artist_info("Cher"),
+        lfm_core::Format::Json,
+    );
+    assert!(pass.warm(&request).await.unwrap());
+    let stored = store
+        .cache_get("artist.getinfo?artist=cher", "json")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.body, br#"{"artist":{"name":"old"}}"#);
+    let d = support::dispatcher(store).with_passthrough(pass);
+    assert_eq!(d.dispatch(&artist_info("Cher")).await.source, Source::Stale);
 }

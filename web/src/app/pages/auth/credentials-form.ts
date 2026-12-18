@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 
 import { ErrorNotice } from '../../shared/error-notice';
 
@@ -14,29 +16,33 @@ export interface Credentials {
 @Component({
   selector: 'app-credentials-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ErrorNotice],
+  imports: [RubyButton, RubyFieldImports, FormsModule, ErrorNotice],
   template: `
     <form class="stack" (ngSubmit)="submit()">
       <label class="field">
         Username
-        <input
-          name="username"
-          autocomplete="username"
-          required
-          [(ngModel)]="username"
-          autocapitalize="off"
-          spellcheck="false"
-        />
+        <ruby-field
+          ><input
+            rubyInput
+            name="username"
+            autocomplete="username"
+            required
+            [(ngModel)]="username"
+            autocapitalize="off"
+            spellcheck="false"
+        /></ruby-field>
       </label>
       <label class="field">
         Password
-        <input
-          name="password"
-          type="password"
-          required
-          [attr.autocomplete]="newPassword() ? 'new-password' : 'current-password'"
-          [(ngModel)]="password"
-        />
+        <ruby-field
+          ><input
+            rubyInput
+            name="password"
+            type="password"
+            required
+            [attr.autocomplete]="newPassword() ? 'new-password' : 'current-password'"
+            [(ngModel)]="password"
+        /></ruby-field>
         @if (newPassword()) {
           <span class="muted small">At least 10 characters.</span>
         }
@@ -44,18 +50,22 @@ export interface Credentials {
       @if (askSetupToken()) {
         <label class="field">
           Setup token
-          <input
-            name="setupToken"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            [(ngModel)]="setupToken"
-          />
+          <ruby-field
+            ><input
+              rubyInput
+              name="setupToken"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              [(ngModel)]="setupToken"
+          /></ruby-field>
           <span class="muted small">From LFM_SETUP_TOKEN in the server's settings.</span>
         </label>
       }
       <app-error-notice [error]="error()" />
-      <button type="submit" class="button primary" [disabled]="busy()">{{ submitLabel() }}</button>
+      <button type="submit" rubyButton variant="primary" [disabled]="busy()">
+        {{ submitLabel() }}
+      </button>
     </form>
   `,
 })

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { LastfmService } from '../../api/lastfm.service';
 import { SessionService } from '../../api/session.service';
@@ -14,7 +15,7 @@ type Busy = 'connect' | 'key' | 'unlink' | null;
 @Component({
   selector: 'app-settings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ConfirmButton, ErrorNotice, Loading, OwnKeyForm],
+  imports: [RubyButton, ConfirmButton, ErrorNotice, Loading, OwnKeyForm],
   templateUrl: './settings.html',
 })
 export class SettingsPage {

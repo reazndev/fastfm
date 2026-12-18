@@ -18,10 +18,32 @@ pub(crate) struct StatusFilter {
     status: Option<String>,
 }
 
-/// `{"accounts": […]}`.
+/// Account totals and cross-profile requests for the admin tables.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct AccountList {
-    accounts: Vec<AccountView>,
+    storage_bytes: u64,
+    #[serde(flatten)]
+    profiles: ProfilePage,
+    accounts: Vec<AdminAccount>,
+}
+
+#[derive(Debug, Serialize)]
+struct RequestCount {
+    requester: String,
+    profile: String,
+    requests: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminAccount {
+    #[serde(flatten)]
+    account: AccountView,
+    scrobbles: u64,
+    requests: u64,
+    ingress_bytes: u64,
+    egress_bytes: u64,
 }
 
 /// `GET /admin/accounts?status=`: oldest first.
@@ -35,9 +57,26 @@ pub(crate) async fn list(
         .map(|s| s.parse::<AccountStatus>())
         .transpose()
         .map_err(|_| WebError::invalid("invalid_status", "Use pending, active or disabled."))?;
-    let accounts = state.store.list_accounts(status).await?;
+    let accounts = state.store.account_totals(status).await?;
+    let now = crate::state::unix_now();
+    let profiles = page(&state, now, 0).await?;
+    let traffic = state.store.traffic(now).await?;
     Ok(Json(AccountList {
-        accounts: accounts.iter().map(AccountView::from).collect(),
+        storage_bytes: state.store.database_bytes().await?,
+        profiles,
+        accounts: accounts
+            .iter()
+            .map(|(account, scrobbles)| {
+                let totals = traffic.get(&account.id).copied().unwrap_or_default();
+                AdminAccount {
+                    requests: totals.requests,
+                    ingress_bytes: totals.ingress,
+                    egress_bytes: totals.egress,
+                    account: account.into(),
+                    scrobbles: *scrobbles,
+                }
+            })
+            .collect(),
     }))
 }
 
@@ -186,5 +225,52 @@ async fn current(state: &AppState) -> Result<Settings, WebError> {
             keys: state.config.key_pool_size,
             can_sign: state.config.lastfm_app.is_some(),
         },
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ProfileOffset {
+    offset: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProfilePage {
+    profile_requests: Vec<RequestCount>,
+    next_offset: Option<u32>,
+}
+
+/// Returns the next rows without fetching the accounts again.
+pub(crate) async fn profile_requests(
+    State(state): State<AppState>,
+    _: Admin,
+    Query(query): Query<ProfileOffset>,
+) -> Result<Json<ProfilePage>, WebError> {
+    Ok(Json(
+        page(&state, crate::state::unix_now(), query.offset).await?,
+    ))
+}
+
+async fn page(state: &AppState, now: i64, offset: u32) -> Result<ProfilePage, WebError> {
+    const SIZE: u32 = 50;
+    let reads = state.store.profile_page(now, offset, SIZE + 1).await?;
+    let limit = usize::try_from(SIZE).unwrap_or(usize::MAX);
+    let next_offset = if reads.len() > limit {
+        offset.checked_add(SIZE)
+    } else {
+        None
+    };
+    let profile_requests = reads
+        .into_iter()
+        .take(limit)
+        .map(|row| RequestCount {
+            requester: row.requester,
+            profile: row.profile,
+            requests: row.requests,
+        })
+        .collect();
+    Ok(ProfilePage {
+        profile_requests,
+        next_offset,
     })
 }

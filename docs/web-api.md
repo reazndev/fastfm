@@ -48,9 +48,27 @@ username (10 per 15 minutes); past that the answer is 429 `rate_limited`.
 
 ## Admin
 
+The account report adds `scrobbles` to each account. Unlinked accounts have zero.
+`storageBytes` counts SQLite pages in use. `profileRequests` lists
+`{profile, requester, requests}` by descending count for today and the preceding 29 UTC dates.
+The status filter applies only to the account list.
+
+Over the same dates each account has `requests`, `ingressBytes` and `egressBytes`. FastFM
+counts calls to `/2.0`, `/2.0/` and `/2.0/export` once a local key passes admission, including
+later errors. Ingress counts query strings and API request bodies. Egress counts encoded
+response bodies, including chunks produced before an export stops. HEAD and 304 have zero
+egress. Headers and transport overhead are excluded. These totals measure key use. Anyone
+with a copy of the key can contribute to its owner's totals.
+
+The requester is the local API key owner. Successful reads include
+cache hits and forwarded requests with a supported user parameter. The name is the requested
+profile, which may be outside this instance. Counts exclude the requester's linked profile.
+Linking a profile removes earlier counts for that pair. The server batches counts for up to
+one minute, so an abrupt stop can lose recent reads.
+
 | Method and path | Access | Request | Response |
 |---|---|---|---|
-| `GET /admin/accounts?status=` | Admin | optional `status`: `pending`, `active` or `disabled` | `{accounts: [account]}`, oldest first |
+| `GET /admin/accounts?status=` | Admin | optional `status`: `pending`, `active` or `disabled` | `{accounts, storageBytes, profileRequests}`, accounts oldest first |
 | `POST /admin/accounts/{id}/approve` | Admin | none | 204 |
 | `POST /admin/accounts/{id}/reject` | Admin | none | 204; deletes the pending account |
 | `POST /admin/accounts/{id}/disable` | Admin | none | 204; stops its sync, rejects its keys and sessions |
@@ -136,28 +154,6 @@ same query.
 `label` and `owner` describe the API key that asked; both are `null` for a key registered from
 the environment. An unknown token is 404 `token_not_found`, an expired one 410 `token_expired`,
 and a token another account approved is 409 `token_taken`.
-
-## Speed comparison
-
-These back the `/demo` and `/demo/live` pages. They need `LASTFM_API_KEYS` on the server, else
-503 `demo_unavailable`. Each account is rate limited per hour: 30 prepares, 120 runs, 5 import
-starts and 1,000 Last.fm race pages.
-
-| Method and path | Access | Request | Response |
-|---|---|---|---|
-| `POST /demo/prepare` | Member | `{username}` | `{username, state, playcount, maxScrobbles, import, scenarios}` |
-| `POST /demo/import` | Member | `{username}` | import view (`{status, imported, estimatedTotal, error}`) |
-| `GET /demo/import?username=` | Member | none | import view |
-| `POST /demo/run` | Member | `{username, scenario}` | `{id, requests, lastfm: {ms, bytes, ok}, mirror: {firstMs, cachedMs, bytes, ok} \| null, mirrorSource, identical}` |
-| `POST /demo/race` | Member | `{username, side: "lastfm" \| "mirror", page, tail}` | `{ms, count, total, totalPages, tracks: [{name, artist, image, uts}]}` |
-
-- `state` is `mirrored`, `importing` or `not_mirrored`. `scenarios` lists
-  `{id, title, detail, requests}` for a mirrored user.
-- `POST /demo/import` copies a history once, without live sync, up to `LFM_DEMO_MAX_SCROBBLES`
-  (422 `history_too_large`). One import per account at a time (409 `demo_import_running`). A
-  name Last.fm does not know is 404 `lastfm_user_not_found`.
-- `run` and `race` need a mirrored user (409 `not_mirrored`). An unknown scenario is 404
-  `unknown_scenario`. `tail` is capped at 50.
 
 ## Other errors
 

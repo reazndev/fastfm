@@ -336,3 +336,127 @@ async fn export_streams_the_whole_history_newest_first() {
     let keyless = lfm_core::Params::new().with("user", "syntiiix");
     assert_eq!(d.export(&keyless).await.unwrap_err().status, 400);
 }
+
+fn dispatcher_at(d: &Dispatcher, now: u64) -> Dispatcher {
+    let mut services = d.services().clone();
+    services.clock = lfm_api::Clock::Fixed(now);
+    Dispatcher::new(lfm_api::methods::registry(), services)
+}
+
+#[tokio::test]
+async fn weekly_cache_tracks_sunday_noon_and_the_default_range_at_midnight() {
+    let d = fixture_store().await;
+    let sunday = 1_108_296_000 + 604_800;
+    let midnight = sunday + 43_200;
+    for format in ["xml", "json"] {
+        let base = lfm_core::Params::new()
+            .with("api_key", KEY)
+            .with("user", "syntiiix")
+            .with("format", format);
+        for (method, boundary) in [
+            ("user.getWeeklyChartList", sunday),
+            ("user.getWeeklyTrackChart", midnight),
+            ("user.getWeeklyAlbumChart", midnight),
+            ("user.getWeeklyArtistChart", midnight),
+        ] {
+            let request = base.clone().with("method", method);
+            let before = dispatcher_at(&d, boundary - 1).dispatch(&request).await;
+            let after = dispatcher_at(&d, boundary).dispatch(&request).await;
+            assert_eq!((before.status, after.status), (200, 200));
+            assert_ne!(before.body.bytes(), after.body.bytes(), "{method}");
+            let tag = |reply: &lfm_api::Reply| reply.body.etag(lfm_api::Encoding::Identity);
+            assert_ne!(tag(&before), tag(&after));
+            assert_eq!(
+                tag(&after),
+                tag(&dispatcher_at(&d, boundary + 1).dispatch(&request).await)
+            );
+        }
+        let fixed = base
+            .with("method", "user.getWeeklyTrackChart")
+            .with("from", "1")
+            .with("to", "2");
+        let tag = |reply: lfm_api::Reply| reply.body.etag(lfm_api::Encoding::Identity);
+        assert_eq!(
+            tag(dispatcher_at(&d, midnight - 1).dispatch(&fixed).await),
+            tag(dispatcher_at(&d, midnight).dispatch(&fixed).await)
+        );
+    }
+}
+
+fn play(uts: i64, track: &str) -> lfm_store::Scrobble {
+    lfm_store::Scrobble {
+        artist: lfm_store::Named::new("Artist"),
+        track: lfm_store::Named::new(track),
+        uts,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn rolling_charts_drop_a_play_as_soon_as_it_leaves_the_window() {
+    let db = lfm_store::Store::open_in_memory().unwrap();
+    let user = db.ensure_user("alice").await.unwrap();
+    db.append_scrobbles(user, vec![play(101, "song")])
+        .await
+        .unwrap();
+    let d = dispatcher(db);
+    for method in ["user.getTopArtists", "user.getTopTracks"] {
+        let request = lfm_core::Params::new()
+            .with("method", method)
+            .with("user", "alice")
+            .with("period", "7day")
+            .with("api_key", KEY);
+        let end = 101 + 604_800;
+        let before = dispatcher_at(&d, end).dispatch(&request).await;
+        let after = dispatcher_at(&d, end + 1).dispatch(&request).await;
+        assert!(String::from_utf8_lossy(&before.body).contains("total=\"1\""));
+        assert!(String::from_utf8_lossy(&after.body).contains("total=\"0\""));
+    }
+}
+
+#[tokio::test]
+async fn export_resumes_within_a_second_and_rejects_a_changed_history() {
+    use lfm_store::{Store, StoreError, TimeRange};
+    let db = Store::open_in_memory().unwrap();
+    let user = db.ensure_user("alice").await.unwrap();
+    let mut plays = vec![play(50, "oldest"), play(51, "first")];
+    plays.extend(vec![play(51, "repeat"); 5000]);
+    plays.push(play(52, "excluded"));
+    db.replace_window(user, TimeRange::ALL, plays)
+        .await
+        .unwrap();
+    let d = dispatcher(db.clone());
+    let params = lfm_core::Params::new()
+        .with("api_key", KEY)
+        .with("user", "alice")
+        .with("from", "50")
+        .with("to", "52");
+    let mut export = d.export(&params).await.unwrap();
+    let first = export.next_chunk().await.unwrap().unwrap();
+    let text = String::from_utf8_lossy(&first);
+    assert_eq!(text.lines().count(), 5000);
+    assert_eq!(text.matches("\"track\":\"repeat\"").count(), 5000);
+    db.ensure_user("bob").await.unwrap();
+    let last = export.next_chunk().await.unwrap().unwrap();
+    let text = String::from_utf8_lossy(&last);
+    assert_eq!(text.lines().count(), 2);
+    assert!(text.lines().next().unwrap().contains("\"track\":\"first\""));
+    assert!(
+        text.lines()
+            .last()
+            .unwrap()
+            .contains("\"track\":\"oldest\"")
+    );
+    assert!(export.next_chunk().await.is_none());
+
+    let mut export = d.export(&params).await.unwrap();
+    assert!(export.next_chunk().await.unwrap().is_ok());
+    db.replace_window(user, TimeRange::new(50, 51), vec![play(50, "corrected")])
+        .await
+        .unwrap();
+    assert!(matches!(
+        export.next_chunk().await,
+        Some(Err(StoreError::HistoryChanged))
+    ));
+    assert!(export.next_chunk().await.is_none());
+}

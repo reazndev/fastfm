@@ -30,7 +30,21 @@ impl Dispatcher {
             Ok(found) => found,
             Err(failure) => return error_reply(output, &ApiError::from(failure), CLASSIC),
         };
-        let body = match self.overlay(method, params).await {
+        let overlay = self.overlay(method, params).await;
+        // A catalogue response can succeed even if its optional username does not exist.
+        let profile = if overlay.is_some() {
+            overlay_user(params)
+        } else if method.name.starts_with("user.") || method.name.starts_with("library.") {
+            params.optional("user")
+        } else {
+            None
+        };
+        if entry.success
+            && let Some(name) = profile
+        {
+            self.note_read(api_key, name);
+        }
+        let body = match overlay {
             Some(overlay) if entry.status == 200 => {
                 Body::hashed(overlay.apply(entry.body.bytes(), output.format()))
             }

@@ -66,7 +66,7 @@ impl Store {
         key: NewApiKey,
         now: i64,
     ) -> Result<ApiKey> {
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let status_sql = "SELECT status FROM accounts WHERE id = ?1";
             let status: Option<AccountStatus> = tx
                 .prepare_cached(status_sql)?
@@ -112,7 +112,7 @@ impl Store {
     /// Deletes one of the account's keys.
     pub async fn revoke_api_key(&self, account: AccountId, key: &str) -> Result<()> {
         let key = key.to_owned();
-        self.write(move |tx| {
+        self.write_auxiliary(move |tx| {
             let sql = "DELETE FROM api_keys WHERE account_id = ?1 AND key = ?2";
             changed(tx.prepare_cached(sql)?.execute(params![account, key])?)
         })
@@ -134,8 +134,12 @@ impl Store {
         usage.insert(key.to_owned(), now);
     }
 
-    /// Writes all noted key uses in one transaction.
+    /// Writes recent key uses and daily request totals in one transaction.
     pub async fn flush_key_usage(&self) -> Result<()> {
+        self.flush_on_writer().await
+    }
+
+    pub(crate) fn flush_usage_on_writer(&self, conn: &mut Connection) -> Result<()> {
         let pending: HashMap<String, i64> = {
             let mut usage = self
                 .key_usage()
@@ -143,19 +147,33 @@ impl Store {
                 .unwrap_or_else(PoisonError::into_inner);
             std::mem::take(&mut *usage)
         };
-        if pending.is_empty() {
+        let requests = std::mem::take(
+            &mut *self
+                .requests()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        if pending.is_empty() && requests.is_empty() {
             return Ok(());
         }
-        self.write(move |tx| {
-            let sql =
-                "UPDATE api_keys SET last_used = max(coalesce(last_used, 0), ?2) WHERE key = ?1";
-            let mut stmt = tx.prepare_cached(sql)?;
-            for (key, used) in &pending {
-                stmt.execute(params![key, used])?;
+        let result = persist_usage(conn, &pending, &requests);
+        if result.is_err() {
+            self.requests()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .restore(requests);
+            let mut usage = self
+                .key_usage()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for (key, used) in pending {
+                usage
+                    .entry(key)
+                    .and_modify(|time| *time = (*time).max(used))
+                    .or_insert(used);
             }
-            Ok(())
-        })
-        .await
+        }
+        result
     }
 }
 
@@ -178,4 +196,21 @@ fn key_from_row(row: &Row<'_>) -> rusqlite::Result<ApiKey> {
         created_at: row.get(5)?,
         last_used: row.get(6)?,
     })
+}
+
+fn persist_usage(
+    conn: &mut Connection,
+    keys: &HashMap<String, i64>,
+    totals: &crate::requests::RequestBatch,
+) -> Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let sql = "UPDATE api_keys SET last_used = max(coalesce(last_used, 0), ?2) WHERE key = ?1";
+    let mut stmt = tx.prepare_cached(sql)?;
+    for (key, used) in keys {
+        stmt.execute(params![key, used])?;
+    }
+    drop(stmt);
+    crate::requests::save(&tx, totals)?;
+    tx.commit()?;
+    Ok(())
 }

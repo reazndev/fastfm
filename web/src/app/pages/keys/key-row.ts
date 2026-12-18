@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { ApiKey } from '../../api/models';
 import { ConfirmButton } from '../../shared/confirm-button';
@@ -9,7 +10,7 @@ import { formatTime } from '../../shared/format';
 @Component({
   selector: 'app-key-row',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ConfirmButton, CopyButton],
+  imports: [RubyButton, ConfirmButton, CopyButton],
   template: `
     @let key = apiKey();
     <article class="stack key" [attr.aria-label]="key.label">
@@ -35,7 +36,7 @@ import { formatTime } from '../../shared/format';
       <div class="row">
         <span class="label small muted">Secret</span>
         <span class="mono grow">{{ shown() ? key.secret : '••••••••••••••••' }}</span>
-        <button type="button" class="button text" (click)="shown.set(!shown())">
+        <button type="button" rubyButton variant="ghost" size="sm" (click)="shown.set(!shown())">
           {{ shown() ? 'Hide' : 'Reveal' }}
         </button>
         <app-copy-button [value]="key.secret" ariaLabel="Copy the secret" />

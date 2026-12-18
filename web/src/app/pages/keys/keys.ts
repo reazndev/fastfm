@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { KeysService } from '../../api/keys.service';
 import { ApiKey, KeyScope } from '../../api/models';
@@ -10,7 +11,7 @@ import { KeyRow } from './key-row';
 @Component({
   selector: 'app-keys-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorNotice, KeyForm, KeyRow, Loading],
+  imports: [RubyButton, ErrorNotice, KeyForm, KeyRow, Loading],
   template: `
     <div class="page">
       <div class="stack">
@@ -30,7 +31,7 @@ import { KeyRow } from './key-row';
           <app-error-notice [error]="revokeError()" />
         } @else if (keys.error()) {
           <app-error-notice [error]="keys.error()" />
-          <button type="button" class="button" (click)="keys.reload()">Try again</button>
+          <button type="button" rubyButton (click)="keys.reload()">Try again</button>
         } @else {
           <app-loading />
         }

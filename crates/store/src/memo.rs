@@ -1,17 +1,11 @@
-//! Users looked up by name, remembered until the next write.
-//!
-//! Every API request names a user, and reading the row costs a round trip to a reader thread.
-//! The memo answers repeats from memory. Each answer remembers the write generation it was read
-//! at; any committed write moves the generation on, so the next lookup reads again. Another
-//! process writing the same file is not seen by the generation, so an answer also expires after
-//! a second.
+//! Cache user lookups for a second, invalidating changed users as soon as their write commits.
+//! The time limit covers changes made by another process.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use crate::users::MirroredUser;
+use crate::{MirroredUser, UserId};
 
 /// How long an answer may be served without a write in this process.
 const MAX_AGE: Duration = Duration::from_secs(1);
@@ -31,45 +25,76 @@ struct Answer {
     user: Option<MirroredUser>,
 }
 
-/// The write generation and the remembered answers.
-#[derive(Debug, Default)]
-pub(crate) struct UserMemo {
-    generation: AtomicU64,
-    answers: RwLock<HashMap<String, Answer>>,
+#[derive(Clone, Copy)]
+pub(crate) enum Invalidation {
+    None,
+    User(UserId),
+    All,
 }
 
+#[derive(Debug, Default)]
+struct State {
+    generation: u64,
+    answers: HashMap<String, Answer>,
+    changed: HashMap<UserId, u64>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct UserMemo(RwLock<State>);
+
 impl UserMemo {
-    /// The current write generation. Read it before the query whose answer is remembered, so
-    /// a write that commits in between makes the answer stale rather than wrongly fresh.
+    /// Before reading from SQLite, record which writes that read must see.
     pub(crate) fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .generation
     }
 
-    /// Called after every committed write.
-    pub(crate) fn written(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
+    pub(crate) fn written(&self, invalidation: Invalidation) {
+        if matches!(invalidation, Invalidation::None) {
+            return;
+        }
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        state.generation += 1;
+        let generation = state.generation;
+        if let Invalidation::User(id) = invalidation
+            && state.changed.len() < MAX_NAMES
+        {
+            state.changed.insert(id, generation);
+        } else {
+            state.answers.clear();
+            state.changed.clear();
+        }
     }
 
-    /// The remembered answer for `name` exactly as requested, if still valid.
     pub(crate) fn get(&self, name: &str) -> Option<Remembered> {
-        let answers = self.answers.read().unwrap_or_else(PoisonError::into_inner);
-        let answer = answers.get(name)?;
-        let valid = answer.generation == self.generation() && answer.read_at.elapsed() < MAX_AGE;
+        let state = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let answer = state.answers.get(name)?;
+        let changed = answer.user.as_ref().and_then(|u| state.changed.get(&u.id));
+        let valid =
+            changed.is_none_or(|&g| g <= answer.generation) && answer.read_at.elapsed() < MAX_AGE;
         valid.then(|| Remembered(answer.user.clone()))
     }
 
-    /// Remembers the answer for `name`, read at `generation`.
     pub(crate) fn put(&self, name: &str, generation: u64, user: Option<MirroredUser>) {
-        let mut answers = self.answers.write().unwrap_or_else(PoisonError::into_inner);
-        if answers.len() >= MAX_NAMES {
-            answers.clear();
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        // A concurrent commit may have invalidated the answer during the SQLite read.
+        if generation != state.generation {
+            return;
         }
-        let answer = Answer {
-            generation,
-            read_at: Instant::now(),
-            user,
-        };
-        answers.insert(name.to_owned(), answer);
+        if state.answers.len() >= MAX_NAMES {
+            state.answers.clear();
+            state.changed.clear();
+        }
+        state.answers.insert(
+            name.to_owned(),
+            Answer {
+                generation,
+                read_at: Instant::now(),
+                user,
+            },
+        );
     }
 }
 
@@ -84,10 +109,28 @@ mod tests {
         memo.put("a", read_at, None);
         assert!(memo.get("a").is_some_and(|answer| answer.0.is_none()));
         assert!(memo.get("A").is_none(), "names are remembered as requested");
-        memo.written();
+        memo.written(Invalidation::All);
         assert!(memo.get("a").is_none());
         // An answer read before a write that committed meanwhile is never served.
         memo.put("b", read_at, None);
         assert!(memo.get("b").is_none());
+    }
+
+    #[tokio::test]
+    async fn user_writes_invalidate_all_spellings_but_leave_other_users_cached() {
+        let store = crate::Store::open_in_memory().unwrap();
+        let alice = store.ensure_user("Alice").await.unwrap();
+        store.ensure_user("Bob").await.unwrap();
+        for name in ["Alice", "alice", "Bob"] {
+            store.user_by_name(name).await.unwrap();
+        }
+        let memo = store.user_memo();
+        assert_eq!(store.ensure_user("ALICE").await.unwrap(), alice);
+        store.set_reconciled_at(alice, 5).await.unwrap();
+        assert!(memo.get("Alice").is_some());
+        store.touch_user(alice).await.unwrap();
+        assert!(memo.get("Alice").is_none());
+        assert!(memo.get("alice").is_none());
+        assert!(memo.get("Bob").is_some());
     }
 }

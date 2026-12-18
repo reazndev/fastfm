@@ -31,6 +31,7 @@ impl Method for Counter {
 
     async fn call(&self, _ctx: &Context<'_>) -> Result<Response, ApiError> {
         let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+        tokio::task::yield_now().await;
         Ok(Response::new(Node::leaf("count", n)))
     }
 }
@@ -210,4 +211,23 @@ async fn jsonp_takes_any_callback_name_and_forbids_sniffing() {
     );
     let plain = d.dispatch(&params.clone().with("callback", "")).await;
     assert_eq!(plain.headers.len(), 0);
+}
+
+#[tokio::test]
+async fn concurrent_misses_render_once_and_still_authorize_each_caller() {
+    let d = dispatcher(new_cache());
+    d.services().store.ensure_user("listener").await.unwrap();
+    d.services().store.user_by_name("listener").await.unwrap();
+    let request = |key| {
+        Params::new()
+            .with("method", "test.count")
+            .with("api_key", key)
+            .with("user", "listener")
+            .with("format", "json")
+    };
+    let [rw, ro, off] = ["rw", "ro", "off"].map(request);
+    let (first, second, denied) = tokio::join!(body(&d, &rw), body(&d, &ro), body(&d, &off),);
+    assert_eq!(first, second);
+    assert_eq!(first.0, 200);
+    assert_eq!(denied.0, 403);
 }

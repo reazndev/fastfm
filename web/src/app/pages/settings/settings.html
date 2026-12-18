@@ -18,7 +18,8 @@
         <div>
           <button
             type="button"
-            class="button primary"
+            rubyButton
+            variant="primary"
             [disabled]="busy() === 'connect'"
             (click)="connect()"
           >
@@ -77,11 +78,11 @@
     }
   } @else if (status.error()) {
     <app-error-notice [error]="status.error()" />
-    <div><button type="button" class="button" (click)="status.reload()">Try again</button></div>
+    <div><button type="button" rubyButton (click)="status.reload()">Try again</button></div>
   } @else {
     <app-loading />
   }
   <div>
-    <button type="button" class="button text" (click)="logout()">Log out</button>
+    <button type="button" rubyButton variant="ghost" size="sm" (click)="logout()">Log out</button>
   </div>
 </div>

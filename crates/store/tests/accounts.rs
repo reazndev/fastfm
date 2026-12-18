@@ -293,3 +293,20 @@ async fn jobs_resume_after_restart() {
     assert_eq!(store.unfinished_jobs().await.unwrap().len(), 1);
     assert_eq!(store.job(job).await.unwrap().unwrap().updated_at, 4);
 }
+
+#[tokio::test]
+async fn linking_removes_earlier_reads_of_that_profile_and_filters_invalid_names() {
+    let db = TestDb::new();
+    let owner = db.store.create_account("owner", "hash", 1).await.unwrap();
+    for profile in ["Guest", "now_mine", "bad\u{202e}name", "bad name"] {
+        db.store.note_profile_read(owner.id, profile, 1);
+    }
+    db.store
+        .link_lastfm(owner.id, Some("Now_Mine".into()))
+        .await
+        .unwrap();
+    db.store.link_lastfm(owner.id, None).await.unwrap();
+    let counts = db.store.profile_requests(1).await.unwrap();
+    assert_eq!(counts.len(), 1);
+    assert_eq!(counts[0].profile, "Guest");
+}

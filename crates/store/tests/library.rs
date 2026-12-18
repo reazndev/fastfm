@@ -457,3 +457,41 @@ async fn library_albums_keep_their_own_artist_spelling() {
         .collect();
     assert_eq!(stored, want);
 }
+
+#[tokio::test]
+async fn raw_artist_counts_and_remaps_cover_spelling_variants_for_only_one_user() {
+    let db = TestDb::new();
+    let alice = user(&db.store, "Alice").await;
+    let bob = user(&db.store, "Bob").await;
+    let plays = vec![
+        scrobble(T0, "Singer", "", "Title"),
+        scrobble(T0, "SINGER", "", "Title"),
+        scrobble(T0 + 1, "Singer", "", "Title"),
+    ];
+    for id in [alice, bob] {
+        db.store.append_scrobbles(id, plays.clone()).await.unwrap();
+    }
+    let raw = db.store.library_inputs(alice).await.unwrap();
+    assert_eq!(raw.tracks.len(), 2);
+    assert_eq!(raw.artists.len(), 1);
+    assert_eq!(raw.artists[0].plays, 3);
+    let library = Library {
+        artists: vec![Named::new("Alias")],
+        moves: vec![LibMove {
+            raw: raw.artists[0].id,
+            to: Lookup::Artist {
+                name: "Alias".into(),
+            },
+        }],
+        ..Library::default()
+    };
+    db.store.apply_library(alice, library).await.unwrap();
+    let query = top(Kind::Artist);
+    assert_eq!(list(&db, alice, query).await, [("Alias".into(), 3)]);
+    assert_eq!(list(&db, bob, query).await, [("Singer".into(), 3)]);
+    assert_eq!(
+        db.store.library_inputs(alice).await.unwrap().artists,
+        raw.artists
+    );
+    assert_aggregates_match(&db.raw());
+}

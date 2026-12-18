@@ -6,6 +6,19 @@ pub enum StoreError {
     /// SQLite returned an error.
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    /// The database backup could not be created or verified.
+    #[error("database backup failed: {0}")]
+    Backup(String),
+    /// This database requires a newer build.
+    #[error(
+        "database schema {applied} exceeds supported schema {latest}. Use a newer FastFM build or restore the pre-upgrade backup."
+    )]
+    NewerSchema {
+        /// Database schema on disk.
+        applied: usize,
+        /// Highest schema this build can use.
+        latest: usize,
+    },
     /// A store thread could not be started.
     #[error("could not start a store thread: {0}")]
     Spawn(#[from] std::io::Error),
@@ -37,6 +50,9 @@ pub enum StoreError {
         /// Window end, exclusive.
         to: i64,
     },
+    /// The user changed during a multi-chunk history export.
+    #[error("history changed during export, retry the export")]
+    HistoryChanged,
     /// A stored value could not be decoded.
     #[error("invalid stored value: {0}")]
     InvalidValue(String),

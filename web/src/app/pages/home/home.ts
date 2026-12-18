@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { LastfmService } from '../../api/lastfm.service';
 import { LinkStatus } from '../../api/models';
@@ -41,7 +42,16 @@ export function needsOwnKey(status: LinkStatus): boolean {
 @Component({
   selector: 'app-home-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ClientSetup, ErrorNotice, LinkForm, LinkStatusView, Loading, OwnKeyForm, RouterLink],
+  imports: [
+    RubyButton,
+    ClientSetup,
+    ErrorNotice,
+    LinkForm,
+    LinkStatusView,
+    Loading,
+    OwnKeyForm,
+    RouterLink,
+  ],
   template: `
     <div class="page">
       @if (status.hasValue()) {
@@ -70,7 +80,7 @@ export function needsOwnKey(status: LinkStatus): boolean {
       } @else if (status.error()) {
         <h1>Home</h1>
         <app-error-notice [error]="status.error()" />
-        <button type="button" class="button" (click)="status.reload()">Try again</button>
+        <button type="button" rubyButton (click)="status.reload()">Try again</button>
       } @else {
         <app-loading />
       }

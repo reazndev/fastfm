@@ -37,7 +37,7 @@ impl Store {
     /// Replaces all of the user's loved tracks. `loves` is in Last.fm's order, newest first;
     /// tracks loved in the same second keep that order.
     pub async fn replace_loved(&self, user: UserId, loves: Vec<Love>) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             tx.prepare_cached("DELETE FROM loved WHERE user_id = ?1")?
                 .execute([user])?;
             let mut resolver = Resolver::new(tx);
@@ -52,7 +52,7 @@ impl Store {
     /// Loves one track, or updates the time it was loved. It comes before tracks loved in the
     /// same second.
     pub async fn love(&self, user: UserId, love: Love) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             let sql = "SELECT coalesce(max(seq), 0) + 1 FROM loved WHERE user_id = ?1";
             let seq = tx
                 .prepare_cached(sql)?
@@ -66,7 +66,7 @@ impl Store {
     /// Unloves a track found by artist and track name. Returns whether it was loved.
     pub async fn unlove(&self, user: UserId, artist: &str, track: &str) -> Result<bool> {
         let (artist, track) = (fold(artist), fold(track));
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             // Every artist spelling of the track: the request names it ignoring case.
             let sql = "DELETE FROM loved WHERE user_id = ?1 AND track_id IN \
                        (SELECT t.id FROM tracks t JOIN artists ar ON ar.id = t.artist_id \

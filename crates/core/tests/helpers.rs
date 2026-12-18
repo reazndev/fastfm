@@ -38,6 +38,18 @@ fn music_urls() {
 }
 
 #[test]
+fn music_urls_distinguish_literal_pluses_from_spaces() {
+    assert_eq!(
+        track_url("Radiohead", "2 + 2 = 5"),
+        "https://www.last.fm/music/Radiohead/_/2+%252B+2+=+5"
+    );
+    assert_eq!(
+        album_url("The Kid LAROI", "F*CK LOVE 3+: OVER YOU"),
+        "https://www.last.fm/music/The+Kid+LAROI/F*CK+LOVE+3%252B:+OVER+YOU"
+    );
+}
+
+#[test]
 fn image_urls() {
     let file = "6415859101aff794f751adcc6fb55440.jpg";
     let urls: Vec<String> = ImageSize::WITH_MEGA

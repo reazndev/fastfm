@@ -1,6 +1,6 @@
 //! List envelopes: paged lists with their `@attr`, and weekly charts with their range.
 
-use lfm_core::{Node, PageSpec, Paging, Params};
+use lfm_core::{Node, PageSpec, Paging, Params, Period};
 use lfm_store::{Listing, Page, TimeRange};
 
 /// Paging for top, loved and library lists. Last.fm's default page size is 50; past 1000 is
@@ -8,7 +8,33 @@ use lfm_store::{Listing, Page, TimeRange};
 const LIST_PAGING: PageSpec = PageSpec::new(50, 1000);
 
 const DAY: u64 = 86_400;
-const WEEK: u64 = 7 * DAY;
+pub(crate) const WEEK: u64 = 7 * DAY;
+
+/// Sun 2005-02-13 12:00 UTC, where Last.fm's list starts for every user.
+pub(crate) const FIRST_WEEK: u64 = 1_108_296_000;
+
+/// Number of completed chart weeks, each ending on Sunday at noon UTC.
+pub(crate) fn completed_weeks(now: u64) -> u64 {
+    now.saturating_sub(FIRST_WEEK) / WEEK
+}
+
+/// Time can change a chart even if the listener hasn't added a play.
+pub(crate) fn chart_time(method: &str, params: &Params, now: u64) -> u64 {
+    match method {
+        "user.getWeeklyChartList" => completed_weeks(now),
+        "user.getWeeklyArtistChart" | "user.getWeeklyAlbumChart" | "user.getWeeklyTrackChart"
+            if explicit_bounds(params).is_none() =>
+        {
+            now / DAY
+        }
+        "user.getTopArtists" | "user.getTopAlbums" | "user.getTopTracks"
+            if Period::parse(params) != Period::Overall =>
+        {
+            now
+        }
+        _ => 0,
+    }
+}
 
 /// The page a top, loved or library request asks for.
 pub(crate) fn paging(params: &Params) -> Page {
@@ -113,6 +139,15 @@ pub(crate) struct WeeklyRange {
     pub(crate) range: TimeRange,
 }
 
+fn explicit_bounds(params: &Params) -> Option<(&str, &str)> {
+    let numeric = |name| {
+        params
+            .optional(name)
+            .filter(|_| params.number(name).is_some())
+    };
+    numeric("from").zip(numeric("to"))
+}
+
 /// The chart range: `from` and `to` as given (off-grid values are accepted), or by default the
 /// seven days ending at noon UTC of the day before `now`.
 ///
@@ -120,12 +155,7 @@ pub(crate) struct WeeklyRange {
 /// Wed 2026-11-11 12:00, which is not the last week of `user.getWeeklyChartList`. One sample
 /// only; the rule may depend on the weekday.
 pub(crate) fn weekly_range(params: &Params, now: u64) -> WeeklyRange {
-    let numeric = |name| {
-        params
-            .optional(name)
-            .filter(|_| params.number(name).is_some())
-    };
-    let given = numeric("from").zip(numeric("to"));
+    let given = explicit_bounds(params);
     let given = given.map(|(from, to)| (from.to_owned(), to.to_owned()));
     let (from, to) = given.unwrap_or_else(|| {
         let to = (now / DAY * DAY).saturating_sub(DAY / 2);

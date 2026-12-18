@@ -16,7 +16,7 @@
       @case ('private') {
         <p role="alert">{{ job.error }}</p>
         <div>
-          <button type="button" class="button" [disabled]="retrying()" (click)="retried.emit()">
+          <button type="button" rubyButton [disabled]="retrying()" (click)="retried.emit()">
             {{ retrying() ? 'Retrying…' : 'Retry import' }}
           </button>
         </div>

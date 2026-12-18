@@ -37,55 +37,38 @@
   text-decoration: none;
 }
 
-.nav a.current,
 .nav a:hover {
   color: var(--text);
 }
 
-.account {
+app-account-menu {
   margin-left: auto;
-  font: inherit;
-  color: var(--muted);
-  background: none;
-  border: 0;
-  padding: var(--space-2);
-  cursor: pointer;
-  anchor-name: --account;
+  min-width: 0;
 }
 
-.menu {
-  position-anchor: --account;
-  position-area: bottom span-left;
-  inset: auto;
-  margin: var(--space-1) 0 0;
-  min-width: 160px;
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+:host:has(app-admin-page) {
+  max-width: 960px;
 }
 
-.menu:popover-open {
-  display: flex;
-  flex-direction: column;
+.nav a.current {
+  font-weight: 650;
+  color: var(--brand);
 }
 
-.menu a,
-.menu button {
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  padding: var(--space-2) var(--space-3);
-  cursor: pointer;
-}
+@media (max-width: 560px) {
+  .bar {
+    flex-wrap: wrap;
+    padding-top: var(--space-3);
+    gap: var(--space-2);
+  }
 
-.menu a:hover,
-.menu button:hover {
-  background: var(--surface);
+  .nav {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .nav a {
+    padding-block: var(--space-2);
+  }
 }

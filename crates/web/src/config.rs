@@ -4,8 +4,6 @@ use std::path::PathBuf;
 
 use lfm_upstream::AppCredentials;
 
-use crate::demo::DemoConfig;
-
 /// When the session cookie gets the `Secure` flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CookiePolicy {
@@ -30,7 +28,6 @@ pub struct WebConfig {
     pub(crate) public_url: Option<String>,
     pub(crate) lastfm_app: Option<AppCredentials>,
     pub(crate) key_pool_size: usize,
-    pub(crate) demo: Option<DemoConfig>,
 }
 
 impl WebConfig {
@@ -46,7 +43,6 @@ impl WebConfig {
             public_url: None,
             lastfm_app: None,
             key_pool_size: 0,
-            demo: None,
         }
     }
 
@@ -112,15 +108,6 @@ impl WebConfig {
     pub fn key_pool_size(self, key_pool_size: usize) -> Self {
         Self {
             key_pool_size,
-            ..self
-        }
-    }
-
-    /// Turns on the speed comparison at `/demo`. Off by default: it needs a Last.fm key.
-    #[must_use]
-    pub fn demo(self, demo: DemoConfig) -> Self {
-        Self {
-            demo: Some(demo),
             ..self
         }
     }

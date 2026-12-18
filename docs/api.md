@@ -69,7 +69,7 @@ pass-through methods answer error 3 too, and unmirrored users are not forwarded.
 - Local answers are rendered once and kept in memory per user, method, parameters and format
   until the user's next new scrobble or change (`LFM_CACHE_MB`).
 - `user.getRecentTracks` shows the track playing now as the first item, as Last.fm does, from live
-  sync. That answer is not cached.
+  sync. Repeated requests reuse the rendered page while the track and its metadata match.
 - `limit` on `user.getRecentTracks` accepts 1 to 1000, which is Last.fm's real bound (its
   documentation says 200). Top, loved and library lists clamp `limit` to 1000.
 - Period lists (`7day` to `12month`) and weekly charts are computed from the scrobbles. Top lists
@@ -99,8 +99,11 @@ GET /2.0/export?user=NAME&api_key=YOUR_KEY[&from=UNIX_TIME][&to=UNIX_TIME]
 
 Answers `application/x-ndjson`: one JSON object per line, one line per scrobble, newest first.
 `from` is inclusive and `to` exclusive, as in `user.getRecentTracks`. The range ends at the time
-of the request, so scrobbles arriving during the export do not shift it. Each line has these
-fields, in this order:
+of the request. FastFM continues from the last timestamp and sequence number in each chunk.
+If the user's data version changes between chunks, the stream stops. Discard any incomplete
+download and retry the whole request. Even a new play or profile update can cause a retry.
+
+The fields appear in this order.
 
 | Field | Type | Meaning |
 |---|---|---|

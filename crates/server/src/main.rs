@@ -14,6 +14,9 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
+    if std::env::args_os().nth(1).is_some() {
+        return restore().await;
+    }
     raise_open_files();
     let config = Config::from_env()?;
     tracing::info!(bind = %config.bind, db = %config.db.display(), "starting");
@@ -29,8 +32,12 @@ async fn main() -> anyhow::Result<()> {
     if let Some(dir) = config.db.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    let store = Store::open_with(&config.db, config.db_readers, config.db_tuning)
-        .with_context(|| format!("opening {}", config.db.display()))?;
+    let db = config.db.clone();
+    let store = tokio::task::spawn_blocking(move || {
+        Store::open_with(&db, config.db_readers, config.db_tuning)
+    })
+    .await?
+    .with_context(|| format!("opening {}", config.db.display()))?;
     let app = App::new(store, &config).await?;
     if app.passthrough.is_none() {
         tracing::warn!(
@@ -56,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
     if let Some(jobs) = jobs {
         jobs.shutdown().await;
     }
+    app.dispatcher.services().store.flush_key_usage().await?;
     tracing::info!("stopped");
     Ok(())
 }
@@ -102,4 +110,21 @@ async fn shutdown_signal() {
         () = terminate => {},
     }
     tracing::info!("shutting down");
+}
+
+async fn restore() -> anyhow::Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    let usage = "usage: lfm-mirror restore BACKUP NEW_DATABASE";
+    let (Some(command), Some(source), Some(target), None) =
+        (args.next(), args.next(), args.next(), args.next())
+    else {
+        anyhow::bail!(usage);
+    };
+    anyhow::ensure!(command == "restore", usage);
+    tokio::task::spawn_blocking(move || {
+        lfm_store::restore_backup(source.as_ref(), target.as_ref())
+    })
+    .await??;
+    tracing::info!("restored and verified database");
+    Ok(())
 }

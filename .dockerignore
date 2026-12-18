@@ -9,3 +9,5 @@ conformance/
 web/node_modules/
 web/dist/
 web/.angular/
+**/*.pre-upgrade*
+**/*.db.cache*

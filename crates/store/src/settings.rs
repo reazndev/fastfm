@@ -30,7 +30,7 @@ impl Store {
     /// Sets setting `key` to `value`.
     pub async fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         let (key, value) = (key.to_owned(), value.to_owned());
-        self.write(move |tx| set(tx, &key, &value)).await
+        self.write_auxiliary(move |tx| set(tx, &key, &value)).await
     }
 
     /// The sign-up mode; `approval` when unset.
@@ -40,7 +40,7 @@ impl Store {
 
     /// Sets the sign-up mode.
     pub async fn set_signup_mode(&self, mode: SignupMode) -> Result<()> {
-        self.write(move |tx| set(tx, SIGNUP_MODE, mode.as_str()))
+        self.write_auxiliary(move |tx| set(tx, SIGNUP_MODE, mode.as_str()))
             .await
     }
 }

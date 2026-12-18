@@ -104,6 +104,22 @@ async fn now_playing_comes_first_on_every_page_and_range() {
 }
 
 #[tokio::test]
+async fn extended_now_playing_uses_the_artist_path_from_the_track_url() {
+    let (store, _) = support::store().await;
+    let mut song = track();
+    song.artist.name = "Jeezy".into();
+    song.name = "Seen It All".into();
+    song.url = "https://www.last.fm/music/+noredirect/Jeezy/_/Seen+It+All".into();
+    let playing = Arc::new(Playing(Mutex::new(Some(recent_track_of(&song)))));
+    let d = support::dispatcher(store).with_now_playing(playing);
+    let reply = d.dispatch(&recent("1", "1")).await;
+    let artist = "https://www.last.fm/music/+noredirect/Jeezy";
+    assert_eq!(tracks(&reply.body)[0]["artist"]["url"], artist);
+    let xml = d.dispatch(&recent("1", "1").with("format", "xml")).await;
+    assert!(String::from_utf8_lossy(&xml.body).contains(&format!("<url>{artist}</url>")));
+}
+
+#[tokio::test]
 async fn now_playing_keys_follow_last_fm_order() {
     let (store, _) = support::store().await;
     let playing = Arc::new(Playing(Mutex::new(Some(recent_track_of(&track())))));
@@ -121,4 +137,34 @@ async fn now_playing_keys_follow_last_fm_order() {
         let keys = key_order::key_order(&body, r#""track":["#);
         assert_eq!(keys, order, "extended={extended}");
     }
+}
+
+#[tokio::test]
+async fn repeats_reuse_the_body_until_playback_metadata_changes() {
+    use lfm_api::Encoding;
+    let (store, _) = support::store().await;
+    let mut song = track();
+    let playing = Arc::new(Playing(Mutex::new(Some(recent_track_of(&song)))));
+    let d = support::dispatcher(store).with_now_playing(Arc::clone(&playing) as _);
+    let request = recent("1", "1");
+    let first = d.dispatch(&request).await.body;
+    let again = d.dispatch(&request).await.body;
+    assert_eq!(first.bytes().as_ptr(), again.bytes().as_ptr());
+    assert_eq!(
+        first.encoded(Encoding::Zstd).0.as_ptr(),
+        again.encoded(Encoding::Zstd).0.as_ptr()
+    );
+
+    song.loved = true;
+    *playing.0.lock().unwrap() = Some(recent_track_of(&song));
+    let changed = d.dispatch(&request).await.body;
+    assert_ne!(
+        changed.etag(Encoding::Identity),
+        first.etag(Encoding::Identity)
+    );
+    assert_eq!(tracks(&changed)[0]["loved"], "1");
+
+    song.name = "Next".into();
+    *playing.0.lock().unwrap() = Some(recent_track_of(&song));
+    assert_eq!(tracks(&d.dispatch(&request).await.body)[0]["name"], "Next");
 }

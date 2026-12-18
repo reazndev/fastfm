@@ -9,6 +9,7 @@ use lfm_store::MirroredUser;
 use crate::auth::{ApiKey, Scope, Session};
 use crate::body::Body;
 use crate::cache::CacheKey;
+use crate::flight::Flights;
 use crate::method::{Access, Context, Method, Services};
 use crate::methods::shared::OrFailed;
 use crate::now_playing::NowPlayingSource;
@@ -29,6 +30,7 @@ enum Target {
 pub struct Dispatcher {
     registry: Registry,
     services: Services,
+    renders: Arc<Flights<CacheKey, Result<Body, ApiError>>>,
     pub(crate) passthrough: Option<Passthrough>,
     now_playing: Option<Arc<dyn NowPlayingSource>>,
 }
@@ -41,6 +43,7 @@ impl Dispatcher {
         Self {
             registry,
             services,
+            renders: Arc::default(),
             passthrough: None,
             now_playing: None,
         }
@@ -73,18 +76,27 @@ impl Dispatcher {
 
     /// Handles one request. Never fails: errors become Last.fm error replies.
     pub async fn dispatch(&self, params: &Params) -> Reply {
+        self.dispatch_with_owner(params).await.0
+    }
+
+    /// Returns the admitted key owner so HTTP can count bytes after content negotiation.
+    pub async fn dispatch_with_owner(
+        &self,
+        params: &Params,
+    ) -> (Reply, Option<lfm_store::AccountId>) {
         let output = match Output::from_params(params) {
             Ok(output) => output,
-            Err(error) => return error_reply(&Output::xml(), &error, CLASSIC),
+            Err(error) => return (error_reply(&Output::xml(), &error, CLASSIC), None),
         };
         let (target, api_key) = match self.admit(params).await {
             Ok(admitted) => admitted,
-            Err(error) => return error_reply(&output, &error, CLASSIC),
+            Err(error) => return (error_reply(&output, &error, CLASSIC), None),
         };
-        match target {
+        let reply = match target {
             Target::Local(method) => self.local(method.as_ref(), &api_key, params, &output).await,
             Target::Forward(method) => self.forward(method, &api_key, params, &output).await,
-        }
+        };
+        (reply, Some(lfm_store::AccountId(api_key.account_id)))
     }
 
     // Observed order: a missing api_key (6) comes before an unknown method (3), which comes
@@ -143,9 +155,21 @@ impl Dispatcher {
             user: user.as_ref(),
         };
         match self.run(&call, params, output).await {
-            Ok(body) => shape.reply(output, 200, body),
+            Ok(body) => {
+                if let Some(user) = user.as_ref() {
+                    self.note_read(api_key, &user.name);
+                }
+                shape.reply(output, 200, body)
+            }
             Err(error) => error_reply(output, &error, shape),
         }
+    }
+
+    pub(crate) fn note_read(&self, key: &ApiKey, name: &str) {
+        let now = i64::try_from(crate::clock::system_now()).unwrap_or(i64::MAX);
+        self.services
+            .store
+            .note_profile_read(lfm_store::AccountId(key.account_id), name, now);
     }
 
     async fn run(
@@ -155,7 +179,8 @@ impl Dispatcher {
         output: &Output,
     ) -> Result<Body, ApiError> {
         let method = call.method;
-        let cache_key = self.cache_key(call, params, output);
+        let now = self.services.clock.now();
+        let cache_key = self.cache_key(call, params, output, now);
         if let Some(body) = cache_key.as_ref().and_then(|k| self.services.cache.get(k)) {
             return Ok(body);
         }
@@ -164,38 +189,50 @@ impl Dispatcher {
             api_key: call.api_key,
             session: call.session,
             services: &self.services,
-            now: self.services.clock.now(),
+            now,
             user: call.user,
-            now_playing: self.now_playing.as_deref(),
+            now_playing: cache_key.as_ref().and_then(|key| key.playing.as_deref()),
         };
-        let response = method.call(&ctx).await?.style(method.style());
-        let bytes = Bytes::from(output.render(&response));
-        // The key names the user's data version and the whole request, so it tags the body
-        // without hashing it.
-        let Some(key) = cache_key else {
-            return Ok(Body::hashed(bytes));
+        let render = || async {
+            let response = method.call(&ctx).await?.style(method.style());
+            Ok::<_, ApiError>(Bytes::from(output.render(&response)))
         };
-        let body = Body::tagged(bytes, &key);
-        self.services.cache.insert(key, body.clone());
-        Ok(body)
+        let Some(key) = cache_key.as_ref() else {
+            return render().await.map(Body::hashed);
+        };
+        self.renders
+            .run(key, || async {
+                // A previous render may have finished between the first miss and joining this call.
+                if let Some(body) = self.services.cache.get(key) {
+                    return Ok(body);
+                }
+                let body = Body::tagged(render().await?, key);
+                self.services.cache.insert(key.clone(), body.clone());
+                Ok(body)
+            })
+            .await
     }
 
-    /// The response cache key, or `None` when the reply must not be cached: methods without a
-    /// user, and recent tracks while the user plays something, since the now-playing item
-    /// changes without a new scrobble.
-    fn cache_key(&self, call: &Call<'_>, params: &Params, output: &Output) -> Option<CacheKey> {
+    // Read playback once. A track change between lookup and rendering must never put the new
+    // song under the old key, including the key for silence.
+    fn cache_key(
+        &self,
+        call: &Call<'_>,
+        params: &Params,
+        output: &Output,
+        now: u64,
+    ) -> Option<CacheKey> {
         let user_name = call.method.cache_user(params)?;
-        let playing = call.method.name() == "user.getRecentTracks"
-            && call
-                .user
-                .zip(self.now_playing.as_ref())
-                .is_some_and(|(user, source)| source.now_playing(user.id).is_some());
-        if playing {
-            return None;
-        }
         let version = call.user.map_or(0, |u| u.version);
-        let key = CacheKey::new(user_name, call.method.name(), params, output);
-        Some(key.at_version(version))
+        let mut key = CacheKey::new(user_name, call.method.name(), params, output)
+            .at_version(version)
+            .at_time(params, now);
+        if call.method.name() == "user.getRecentTracks"
+            && let (Some(user), Some(source)) = (call.user, &self.now_playing)
+        {
+            key.playing = source.now_playing(user.id).map(Box::new);
+        }
+        Some(key)
     }
 
     async fn mirrored(&self, name: Option<&str>) -> Result<Option<MirroredUser>, ApiError> {

@@ -5,7 +5,6 @@
 //! lane, once per key. Concurrent misses of the same key share one upstream call.
 
 mod entry;
-mod flight;
 mod keys;
 mod limit;
 mod methods;
@@ -19,7 +18,7 @@ use lfm_upstream::{Client, Priority, RawRequest};
 
 use crate::clock::system_now;
 use crate::dispatch::Source;
-use flight::Flights;
+use crate::flight::Flights;
 use limit::MissLimiter;
 use methods::EntryId;
 
@@ -70,7 +69,8 @@ struct Inner {
     store: Store,
     client: Arc<Client>,
     memory: moka::sync::Cache<EntryId, Arc<Entry>>,
-    flights: Flights<EntryId, Outcome>,
+    // Credential failures belong only to requests using the same upstream key.
+    flights: Flights<(EntryId, Option<lfm_upstream::ApiKey>), Outcome>,
 }
 
 impl Passthrough {
@@ -79,7 +79,10 @@ impl Passthrough {
     pub fn new(store: Store, client: Arc<Client>) -> Self {
         let memory = moka::sync::Cache::builder()
             .max_capacity(MEMORY_BYTES)
-            .weigher(|_, entry: &Arc<Entry>| entry.weight())
+            .weigher(|key: &EntryId, entry: &Arc<Entry>| {
+                let bytes = u32::try_from(key.0.capacity()).unwrap_or(u32::MAX);
+                entry.weight().saturating_add(bytes)
+            })
             .build();
         let inner = Inner {
             store,
@@ -197,13 +200,16 @@ impl Passthrough {
                 return None;
             }
         };
+        if entry.credential_error() {
+            return None;
+        }
         self.inner.memory.insert(id.clone(), Arc::clone(&entry));
         Some(entry)
     }
 
     // A refresh already in flight covers this one too.
     fn refresh(&self, request: &Forward) {
-        if self.inner.flights.is_running(&request.id()) {
+        if self.inner.flights.is_running(&request.flight_id()) {
             return;
         }
         let (this, request) = (self.clone(), request.clone());
@@ -215,7 +221,7 @@ impl Passthrough {
     }
 
     async fn fetch(&self, request: &Forward, priority: Priority) -> Outcome {
-        let id = request.id();
+        let id = request.flight_id();
         let call = || self.fetch_and_store(request, priority);
         self.inner.flights.run(&id, call).await
     }
@@ -249,12 +255,16 @@ impl Passthrough {
                 Unavailable::Down
             });
         }
-        let ttl = if response.status == 200 && response.lastfm_error().is_none() {
+        let success = response.status == 200 && response.lastfm_error().is_none();
+        let ttl = if success {
             request.method.ttl
         } else {
             methods::ERRORS
         };
-        let entry = Arc::new(Entry::from_response(response, now(), ttl));
+        let entry = Arc::new(Entry::from_response(response, now(), ttl, success));
+        if entry.credential_error() {
+            return Ok(entry);
+        }
         let stored = (&*entry).into();
         let (key, format) = request.id();
         if let Err(error) = self

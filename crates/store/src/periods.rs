@@ -29,7 +29,8 @@ impl Store {
             })
             .await?;
         for user in users {
-            self.write(move |tx| advance(tx, user, day)).await?;
+            self.write_user(user, move |tx| advance(tx, user, day))
+                .await?;
         }
         Ok(())
     }

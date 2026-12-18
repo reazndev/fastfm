@@ -1,7 +1,7 @@
 //! The items of `user.getRecentTracks`: scrobbles, and the track playing now.
 
 use lfm_core::{ImageSize, Node, images};
-use lfm_store::{MirroredUser, RecentTrack};
+use lfm_store::RecentTrack;
 
 use super::{PLACEHOLDER, artist_mbid_attr, artist_of, artist_url, mbid, track_url};
 use crate::method::Context;
@@ -51,18 +51,18 @@ const EXTENDED_PLAYING: &[&str] = &[
     "loved",
 ];
 
-/// The now-playing item for `user`. Last.fm puts it first on every page and in every
+/// The now-playing item for the requested user. Last.fm puts it first on every page and in every
 /// `from`/`to` range, even one that ended in the past (seen on 2026-11-13 on pages 1, 402 and
 /// 804 and on a day-long range a day earlier).
-pub(crate) fn now_playing(ctx: &Context<'_>, user: &MirroredUser) -> Option<Node> {
-    let playing = ctx.now_playing?.now_playing(user.id)?;
+pub(crate) fn now_playing(ctx: &Context<'_>) -> Option<Node> {
+    let playing = ctx.now_playing?;
     let extended = ctx.params.flag("extended");
     let order = if extended {
         EXTENDED_PLAYING
     } else {
         PLAIN_PLAYING
     };
-    Some(recent_item(&playing, extended, order).attr("nowplaying", "true"))
+    Some(recent_item(playing, extended, order).attr("nowplaying", "true"))
 }
 
 /// A scrobble with its date.

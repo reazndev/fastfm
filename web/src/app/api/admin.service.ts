@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 
 import { ApiClient } from './api-client';
-import { Account, InstanceSettings, Role, SignupMode } from './models';
+import { AdminReport, InstanceSettings, ProfilePage, Role, SignupMode } from './models';
 
 /** What an admin can do to an account with a plain `POST`. */
 export type AccountAction = 'approve' | 'reject' | 'disable' | 'enable';
@@ -11,9 +11,12 @@ export type AccountAction = 'approve' | 'reject' | 'disable' | 'enable';
 export class AdminService {
   private readonly api = inject(ApiClient);
 
-  async accounts(): Promise<Account[]> {
-    const { accounts } = await this.api.get<{ accounts: Account[] }>('/admin/accounts');
-    return accounts;
+  accounts(): Promise<AdminReport> {
+    return this.api.get<AdminReport>('/admin/accounts');
+  }
+
+  profiles(offset: number): Promise<ProfilePage> {
+    return this.api.get<ProfilePage>('/admin/profile-requests', { offset: String(offset) });
   }
 
   act(id: number, action: AccountAction): Promise<void> {

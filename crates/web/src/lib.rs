@@ -12,7 +12,6 @@ mod auth_states;
 mod bridge;
 mod config;
 pub mod crypto;
-mod demo;
 mod error;
 mod forward;
 mod link;
@@ -35,14 +34,12 @@ use lfm_sync::SyncService;
 use lfm_upstream::Client;
 
 pub use config::{CookiePolicy, WebConfig};
-pub use demo::DemoConfig;
 pub use error::WebError;
 pub use routes::app_auth::AUTHORIZE_ROUTE;
 pub use routes::lastfm_auth::CALLBACK_ROUTE;
 
 use crate::bridge::Accounts;
 use crate::crypto::Vault;
-use crate::demo::Demo;
 use crate::password::Passwords;
 use crate::state::{AppState, Parts};
 
@@ -69,7 +66,6 @@ impl Web {
     /// Opens or creates the secrets key file in the data directory, and starts retrying queued
     /// writes and purging expired sessions in the background. Needs a tokio runtime.
     pub async fn start(config: WebConfig, deps: WebDeps) -> Result<Self, WebError> {
-        let demo = config.demo.clone().map(Demo::new).transpose()?;
         let dir = config.data_dir.clone();
         let (vault, passwords) = tokio::task::spawn_blocking(move || {
             let vault = Vault::open_or_create(&dir)?;
@@ -85,7 +81,6 @@ impl Web {
             vault,
             passwords,
             config,
-            demo,
         });
         tokio::spawn(outbox::run(state.clone()));
         tokio::spawn(sweep::run(state.clone()));

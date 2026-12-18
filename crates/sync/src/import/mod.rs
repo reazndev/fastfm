@@ -8,6 +8,7 @@
 
 mod extras;
 mod plan;
+mod space;
 mod state;
 
 use std::time::Duration;
@@ -36,6 +37,7 @@ pub(crate) async fn start(
     until: Option<i64>,
     cancel: &CancellationToken,
 ) -> Result<ImportProgress> {
+    space::wait(ctx, cancel).await?;
     let user = extras::profile(ctx, name).await?;
     let job = if let Some(job) = resumable(ctx, user, until).await? {
         job
@@ -120,6 +122,7 @@ pub(crate) async fn run(
     job: JobId,
     cancel: &CancellationToken,
 ) -> Result<ImportProgress> {
+    space::wait(ctx, cancel).await?;
     let record = ctx
         .store
         .job(job)
@@ -176,7 +179,9 @@ async fn steps(
         info!(user = %name, total = state.total, t0 = state.t0, ranges = state.segments.len(), "import planned");
     }
     fetch(ctx, (job, user), &name, state, cancel).await?;
+    space::wait(ctx, cancel).await?;
     extras::loved_and_charts(ctx, user, &name, state.t0).await?;
+    space::wait(ctx, cancel).await?;
     enrich::enrich(ctx, user).await?;
     ctx.store.set_sync_cursor(user, state.t0).await?;
     ctx.store.advance_periods(clock::now()).await?;
@@ -212,6 +217,8 @@ async fn fetch(
             return Ok(());
         };
         let (index, window) = fetched?;
+        // A full channel pauses the walkers while we keep this window and its saved cursor.
+        space::wait(ctx, cancel).await?;
         let written = u64::try_from(window.scrobbles.len()).unwrap_or_default();
         let from = window.range.from;
         ctx.store

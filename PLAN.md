@@ -62,6 +62,49 @@ This file is the design record. User documentation is in `README.md` and `docs/`
 - Deep top-list pages need a stored collation key to get faster.
 - No `LICENSE` file; `Cargo.toml` declares `AGPL-3.0-or-later`.
 
+## Update (2026-12-18)
+
+- Angular 22.3 uses the bundled Ruby UI package, Angular CDK and ng-primitives. The account
+  menu loads after login. Admin tables stack cells on small screens. The Speed pages, web
+  endpoints, timing client and internal key were removed. No benchmark runs on page visits.
+- Admin reads local play counts from `users` and reports the SQLite page size times the
+  number of allocated pages outside the free list.
+- Migration 0011 stores daily totals per requesting account and Last.fm profile. API calls
+  use the key owner. The key usage
+  batch writes counts every minute, before a link changes and at shutdown.
+  The hourly sweep deletes days older than today and the preceding 29 UTC dates.
+- Migration 0012 adds the original size of zstd-compressed upstream responses. NULL means
+  plain bytes. Compression runs before the writer transaction and only smaller bodies replace
+  the original. The decoder caps output at 32 MiB. Refreshing old entries converts them.
+- Migration 0013 adds daily API request counts and payload bytes by key owner. The same
+  batch and retention rules apply as for profile counts. Exports count bytes as they stream.
+- The recent tracks cache keys include the playback snapshot used to render the response.
+  The memory budget covers request parameters and playback metadata as well as bodies.
+- Recent tracks skip the bucket search when the offset is zero. Cached gzip and zstd copies
+  release spare capacity. For the recorded 1,000-track JSON page, the two buffers together
+  used 252,319 bytes of capacity, down from 1,042,947.
+- Last.fm double-encodes a literal plus in music links. Extended now-playing entries inherit
+  the artist path from the track URL when Last.fm omits the artist URL.
+
+### Concurrent reads and safer upgrades
+
+- Admin joins account and scrobble totals in one query. A reader starts a SQLite snapshot
+  and copies pending counters while flushes wait. Sorting and grouping then run on the
+  reader. The report uses SQLite JSON functions for pending rows and a Rust function for
+  Unicode case folding. The profile table requests 50 rows per page.
+- SQLite worker queues admit 32 waiting jobs per worker, up to 4,096 per queue. Callers wait
+  asynchronously. Workers skip cancelled reads and finish writes once admitted.
+- Concurrent misses share one render per key. Rolling top lists include the request second,
+  default weekly charts the UTC day, and weekly chart lists the completed week.
+- Exports seek by timestamp and sequence number. Each read checks the user's version in
+  the same transaction. An intervening change ends the stream so the caller can retry.
+- Before upgrading, the writer refuses newer schemas. The staged backup must open for
+  recovery and match both the schema version and scrobble count. The restore command checks
+  a copy at an unused path. Backups stay beside the main database.
+- Migration 0015 drops the disposable cache from the main database. A separate worker owns
+  `<database>.cache` with a 512 MiB budget for occupied pages. Migration 0016 removes
+  the artist index and unused tie tables. Artist remaps use the track index. Imports pause below 64 MiB free on Unix.
+
 ## 1. What "100% compatible" can mean
 
 Last.fm data falls into three groups, and each one gets a different treatment.
@@ -87,8 +130,7 @@ one upstream call. Everything after that is local.
   cached prepared statements.
 - **Angular** for the web UI (standalone components, signals), built to static files and
   embedded in the binary with `rust-embed`. Screens: sign up and log in, Last.fm link and import
-  status, API keys, app authorisation, admin (users, approvals, settings), and a speed
-  comparison with Last.fm (`/demo`).
+  status, API keys, app authorisation and admin (users, approvals, settings).
 - **Docker** image with one volume at `/data`. Config through environment variables. After CI
   passes on `main`, the `Image` workflow publishes it as `ghcr.io/reazndev/fastfm`, tagged
   `latest` and with the short commit SHA.
@@ -128,8 +170,10 @@ web UI ───► /app/api   ─► jobs (import, live sync, reconcile, pre-wa
 1. Record `T0 = now`. Request `user.getRecentTracks` with `limit=1000&to=T0` (plain, not
    `extended=1`, which blanks the per-track artist MBID), page by page. The fixed `to` keeps the
    pages stable while new scrobbles arrive.
-2. Write each time window in one transaction as delete-then-insert for that window. A retry
-   cannot create duplicates, and real same-second duplicates on Last.fm are kept.
+2. Compare each window by timestamp and sequence number in one transaction. Resolve names
+   and metadata on every retry, update changed plays and delete only missing rows. Equal
+   timestamps keep their input order. Combine changes to each histogram and track block before
+   updating SQLite.
 3. Sync loved tracks, the profile, and `user.getWeeklyChartList`. (Friends and tags are not
    synced; those methods are forwarded to Last.fm.)
 4. Queue pre-warming of `getInfo` for the user's top artists, albums, and tracks
@@ -189,7 +233,7 @@ Last.fm's totals are not always additive (a range of 20,894 whose halves report 
 
 ## 5. Storage
 
-A sketch of the main tables; `migrations/` holds the real schema, including the rollup, tie and
+A sketch of the main tables; `migrations/` holds the real schema, including the rollup and
 histogram tables.
 
 ```
@@ -204,13 +248,13 @@ tracks(id, artist_id, name, name_fold, mbid, url, duration, artist_mbid, artist_
     that differ only in case apart
 scrobbles(user_id, uts, seq, track_id, album_id, artist_id)
     PRIMARY KEY (user_id, uts, seq) WITHOUT ROWID
-    INDEX (user_id, artist_id, uts), INDEX (user_id, track_id, uts)
+    INDEX (user_id, track_id, uts)
 user_artist_total / user_album_total / user_track_total(user_id, entity_id, plays)
     INDEX (user_id, plays DESC)
 user_library_map(user_id, kind, raw_id, lib_id)   -- scrobbled entity -> library entity
 loved(user_id, track_id, uts, seq)
 weekly_chart_list(user_id, from_uts, to_uts)
-upstream_cache(key, format, body, status, fetched_at, expires_at)
+upstream_cache(key, format, body, status, fetched_at, expires_at)  -- separate cache database
 accounts(id, name, password_hash, role, status, lastfm_user, own_key, own_secret, lastfm_sk)
 settings, api_keys, sessions, auth_tokens, jobs
 ```
@@ -257,7 +301,7 @@ What the numbers require:
   counts and skips at most one day of rows, and no ingest rebuilds anything
   (`crates/store/src/counts.rs`).
 - Overall top lists must come from the `user_*_total` tables, not from aggregation.
-- Period lists use `user_artist_rollup`, `user_album_rollup` and `user_track_rollup` at 1, 8
+- Period lists use `user_artist_rollup`, `user_album_rollup` and `track_blocks` at 1, 8
   and 64-day widths. A year becomes about 5 wide buckets plus at most 14 narrower ones on each
   side, instead of 365 days (`crates/store/src/buckets.rs`).
 - The response cache covers repeats of everything else.
@@ -271,17 +315,59 @@ against 30 s; cached and small requests at 48,000 to 59,000 requests per second 
 median; about 181 bytes of database per scrobble (323 MB). No run against the 50-user target
 above is recorded here.
 
-The `/demo` page shows the difference live. The server times a fixed list of user calls on
-Last.fm (first key of the pool, sequential, at most 4 per second, after an untimed warm-up) and
-on its own `/2.0/` over loopback with an internal in-memory key: once after clearing the user's
-response cache, once cached. A user who is not mirrored can be imported once for it, without
-live sync, up to `LFM_DEMO_MAX_SCROBBLES` (default 2,000,000).
+Offline measurements on 2026-12-18, with no Last.fm calls:
 
-`/demo/live` races the two sides through a mirrored user's whole history. The browser asks
-`POST /app/api/demo/race` for one `user.getRecentTracks` page of 200 at a time from each side,
-both lanes at once. The server returns only the page's last few scrobbles, the request time and
-the totals. Last.fm pages keep the 250 ms spacing and count against a limit of 1,000 per account
-per hour. Mirror pages have no limit.
+- For 101 identical release-mode dispatcher requests after one warm-up, the median 200-track
+  JSON page during playback fell from 4.59 ms to 6.76 µs. This excludes network time and uses
+  an unchanged playback snapshot. A new track or metadata change still requires a render.
+- In fresh SQLite databases the two recorded 1,000-track pages (JSON and XML) added 155,648
+  bytes of used pages, down from 1,716,224. All 420 fixtures added 1,626,112 bytes, down from
+  12,800,000. Every body round-tripped byte for byte. These figures cover the upstream cache
+  only.
+
+### Scrobble storage measurements (2026-12-18)
+
+Migration 0014 streams the existing track counts in primary key order. Each row stores up to
+256 track IDs for one user, bucket width and time bucket. Each entry is a low ID byte and a
+count byte. Zero introduces an eight-byte big-endian count for 256 plays or more. A block
+takes at most 2,560 payload bytes. Each transaction rewrites each changed block once.
+The old counts are dropped only after conversion succeeds. Migration 0014 leaves raw plays and their indexes in place.
+
+When an existing database has pending migrations, the writer takes an immediate transaction.
+A second connection uses SQLite's backup API to include committed writes in the WAL. The store
+uses `tempfile` to stage a private copy beside the database, checks integrity and foreign keys,
+then syncs and publishes it as `<database>.pre-upgrade`. All pending migrations commit together.
+A failed step rolls the whole batch back so a retry can still back up the original schema.
+
+Before enabling WAL on a new database, the store enables incremental vacuum. For an older
+database in SQLite's default mode, it runs one full vacuum after migrations on a blocking
+thread before opening readers. SQLite persists the incremental mode on success. The store
+uses the workspace's `rustix` filesystem support to check free space on Unix, including the
+temporary filesystem. It checkpoints the log before and after the rebuild. The writer then
+reclaims 256 pages per maintenance tick when at least that many are free. The optional
+`compact` example checks a separate copy before publishing it.
+
+The release-mode store benchmark with one synthetic user and 100,000 plays imported 46,056
+plays/s, up from 16,589. A separate 101-sample run on copies of that database with one reader
+measured a median 8.09 ms to replay an unchanged 1,000-play window, down from 35.67 ms.
+A 30-day top tracks query took 0.70 ms, down from 1.51 ms. Single appends took 0.84 ms,
+previously 0.85 ms. These measurements exclude network and API rendering.
+
+Migration preserved all 221,578 counts. Their SQLite pages fell from 3,317,760 to 667,648
+bytes. The database used 17,309,696 bytes of pages, down from 19,959,808. Its allocated
+size rose from 20,021,248 to 20,627,456 bytes during migration. Automatic compaction
+reduced it to 15,781,888 bytes including the pointer maps for incremental cleanup.
+
+### Measurements with concurrent reads and larger libraries
+
+Four synthetic users with 500,000 plays each took 56 seconds to import in both runs.
+After migrations 0015 and 0016, occupied pages fell from 261,406,720 to 225,263,616 bytes
+including the empty cache. All 29 retained tables matched row for row.
+
+Five release runs compared 32 simultaneous cold recent-track requests during another user's
+import, with the rendered cache disabled. Sharing a dispatcher reduced the median of run
+medians from 6.17 to 3.68 ms and the median p99 from 48.04 to 6.72 ms. This isolates the
+effect of sharing a render for a 200-track JSON page.
 
 ### Going faster than SQLite
 
@@ -320,7 +406,7 @@ one TLS handshake costs more than a hundred queries.
 - **ETag and 304**: every 200 carries a strong ETag (`-gzip`/`-zstd` appended for the coded
   copies). Local methods derive it from the user's version and the canonical request, catalogue
   answers from their body. `If-None-Match` naming it gets a 304 without a body.
-- **Hot path**: users are remembered by name until the next write (`store::memo`), so a cached
+- **Hot path**: users are remembered by name for up to one second or until a relevant write (`store::memo`), so a cached
   request makes no database round trip. Bound `LIMIT`/`OFFSET` and range values in the history,
   bucket-walk and histogram statements are written `+?N`: with a bare `?N`, SQLite re-planned
   those statements on every request, which took about two thirds of all CPU under load and
@@ -397,7 +483,7 @@ admin setting, off by default, requires every account to save its own key before
 profile; the home screen then asks for the key first. A stored credential that no longer opens
 (after losing `secrets.key`) counts as absent and can be entered again. An
 instance may run with an empty pool, in which case every user must bring a key; the catalogue
-cache and the speed comparison then stay off, because they use only the pool. Stored Last.fm
+cache can use the calling account’s key. Stored Last.fm
 secrets and session keys are encrypted with a key file (`secrets.key`) generated in the data
 directory on first start.
 
@@ -447,7 +533,9 @@ Errors use Last.fm's codes, messages, and HTTP statuses in both formats.
 
 ## 8. Proving compatibility
 
-A conformance harness is the main tool, and it gives the overnight run a number to push up.
+CI replays the single-user fixtures on a local HTTP server with a second loopback server
+for recorded Last.fm catalogue responses. The offline run uses the newest 1,000 recorded
+plays. The full-history suites need separately prepared databases.
 
 1. `record`: call real Last.fm for every method, in XML and JSON, with a set of parameter
    variants (pages, limits, periods, `extended`, missing parameters, bad keys). Save the
@@ -460,7 +548,7 @@ The fixtures also settle open questions by observation: the real rate limit, the
 boundaries, and which single-item lists collapse to an object in JSON.
 
 As built, the fixtures hold 210 requests, each in XML and JSON (420 cases), and
-`conformance/expected.txt` lists the 381 that pass exactly or with an ignore rule.
+`conformance/expected.txt` lists 410 expected passes, including cases with ignore rules.
 `conformance/README.md` explains how to run the harness and why the rest differ.
 
 One user and a frozen clock hide bugs that only other histories show. A second, offline suite

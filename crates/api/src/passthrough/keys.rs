@@ -22,8 +22,7 @@ pub struct Caller<'a> {
 }
 
 impl Caller<'_> {
-    /// Whether the miss limit applies. Keys registered in code (the development key and the
-    /// web UI's internal key, account 0) are the operator's own and are not limited.
+    /// The development key belongs to the operator (account 0) and has no miss limit.
     #[must_use]
     pub fn limited(&self) -> bool {
         self.account_id != 0

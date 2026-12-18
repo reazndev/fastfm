@@ -159,6 +159,8 @@ impl Body {
         }
         codec(bytes)
             .filter(|out| out.len() < bytes.len())
+            // zstd reserves more than the entire input. Bytes would keep that allocation.
+            .map(Vec::into_boxed_slice)
             .map(Bytes::from)
     }
 
@@ -296,6 +298,16 @@ mod tests {
             gz.as_ptr(),
             "the copy is shared, not redone"
         );
+    }
+
+    #[test]
+    fn cached_copies_release_spare_capacity() {
+        for coding in [Encoding::Gzip, Encoding::Zstd] {
+            let (bytes, actual) = Body::hashed(big()).encoded(coding);
+            assert_eq!(actual, coding);
+            let buffer = Vec::from(bytes);
+            assert_eq!(buffer.capacity(), buffer.len());
+        }
     }
 
     #[test]

@@ -69,6 +69,10 @@ const USER_COLUMNS: &str = "id, name, realname, url, country, gender, age, subsc
 impl Store {
     /// Returns the id of the user named `name` (case-insensitive), creating the user if needed.
     pub async fn ensure_user(&self, name: &str) -> Result<UserId> {
+        // Forwarded writes also call this for existing users. Avoid a no-op update.
+        if let Some(existing) = self.user_by_name(name).await? {
+            return Ok(existing.id);
+        }
         let name = name.to_owned();
         self.write(move |tx| {
             let sql = "INSERT INTO users (name, name_fold) VALUES (?1, ?2) \
@@ -81,7 +85,7 @@ impl Store {
     }
 
     /// Looks up a user by name, case-insensitively. Repeats are answered from memory until
-    /// the next write.
+    /// the next change to that user.
     pub async fn user_by_name(&self, name: &str) -> Result<Option<MirroredUser>> {
         let memo = self.user_memo();
         if let Some(remembered) = memo.get(name) {
@@ -116,7 +120,7 @@ impl Store {
 
     /// Replaces the user's profile fields and bumps the version.
     pub async fn update_profile(&self, user: UserId, profile: Profile) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             let sql = "UPDATE users SET realname = ?2, url = ?3, country = ?4, gender = ?5, \
                        age = ?6, subscriber = ?7, playlists = ?8, bootstrap = ?9, \
                        registered_uts = ?10, image = ?11, user_type = ?12 WHERE id = ?1";
@@ -143,7 +147,7 @@ impl Store {
 
     /// Replaces the user's [`ProfileExtras`] and bumps the version.
     pub async fn update_profile_extras(&self, user: UserId, extras: ProfileExtras) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             let sql = "UPDATE users SET corrections = ?2, spotify_expiry = ?3 WHERE id = ?1";
             let values = params![user, extras.corrections, extras.spotify_expiry];
             changed(tx.prepare_cached(sql)?.execute(values)?)?;
@@ -154,7 +158,7 @@ impl Store {
 
     /// Stores where live sync continues.
     pub async fn set_sync_cursor(&self, user: UserId, uts: i64) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             let sql = "UPDATE users SET sync_cursor = ?2 WHERE id = ?1";
             changed(tx.prepare_cached(sql)?.execute(params![user, uts])?)
         })

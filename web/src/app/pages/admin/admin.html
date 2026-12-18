@@ -6,50 +6,108 @@
     }
   </div>
 
-  <section class="section" aria-labelledby="accounts-heading">
-    <h2 id="accounts-heading">Accounts</h2>
-    <app-error-notice [error]="accountError()" />
-    @if (accounts.hasValue()) {
-      @for (account of sorted(); track account.id) {
-        <app-account-row
-          [account]="account"
-          [self]="account.id === session.account()?.id"
-          [busy]="working() === account.id"
-          (changed)="change(account, $event)"
-        />
-      } @empty {
+  @if (accounts.hasValue()) {
+    @let report = accounts.value();
+    <section class="section" aria-labelledby="accounts-heading">
+      <div class="row">
+        <h2 class="grow" id="accounts-heading">
+          {{ count(sorted().length) }} {{ sorted().length === 1 ? 'account' : 'accounts' }}
+        </h2>
+        <span class="muted">{{ storage(report.storageBytes) }} used</span>
+      </div>
+      <app-error-notice [error]="accountError()" />
+      @if (sorted().length) {
+        <ruby-table
+          [data]="sorted()"
+          [columns]="columns"
+          narrow="stack"
+          look="panel"
+          aria-labelledby="accounts-heading"
+        >
+          <ng-template rubyCell="username" let-user>
+            <div class="identity">
+              <strong
+                >{{ user.username }}
+                @if (user.id === session.account()?.id) {
+                  (you)
+                }
+              </strong>
+              @if (user.role === 'admin') {
+                <span class="muted small">Admin</span>
+              }
+              @if (user.status !== 'active') {
+                <span class="muted small">{{ status(user) }}</span>
+              }
+              <span class="muted small">Joined {{ time(user.createdAt) }}</span>
+            </div>
+          </ng-template>
+          <ng-template rubyCell="scrobbles" let-user>{{ count(user.scrobbles) }}</ng-template>
+          <ng-template rubyCell="requests" let-user>{{ count(user.requests) }}</ng-template>
+          <ng-template rubyCell="ingressBytes" let-user>{{ bytes(user.ingressBytes) }}</ng-template>
+          <ng-template rubyCell="egressBytes" let-user>{{ bytes(user.egressBytes) }}</ng-template>
+          <ng-template rubyCell="actions" let-user>
+            <app-account-actions
+              [account]="user"
+              [self]="user.id === session.account()?.id"
+              [busy]="working() === user.id"
+              (changed)="change(user, $event)"
+            />
+          </ng-template>
+        </ruby-table>
+      } @else {
         <p class="muted">No accounts.</p>
       }
-    } @else if (accounts.error()) {
-      <app-error-notice [error]="accounts.error()" />
-      <div><button type="button" class="button" (click)="accounts.reload()">Try again</button></div>
-    } @else {
-      <app-loading />
-    }
-  </section>
+    </section>
 
-  <section class="section" aria-labelledby="signup-heading">
-    <h2 id="signup-heading">Sign-up</h2>
-    @if (settings.hasValue()) {
+    <section class="section" aria-labelledby="requests-heading">
+      <div class="row">
+        <h2 class="grow" id="requests-heading">Requests for other profiles</h2>
+        <span class="muted">Last 30 days</span>
+      </div>
+      @if (report.profileRequests.length) {
+        <ruby-table
+          [data]="report.profileRequests"
+          [columns]="requestColumns"
+          narrow="stack"
+          look="panel"
+          aria-labelledby="requests-heading"
+        >
+          <ng-template rubyCell="requests" let-row>{{ count(row.requests) }}</ng-template>
+        </ruby-table>
+        @if (report.nextOffset) {
+          <app-error-notice [error]="profileError()" />
+          <div>
+            <button type="button" rubyButton [disabled]="loadingMore()" (click)="showMore()">
+              {{ loadingMore() ? 'Loading…' : 'Show more' }}
+            </button>
+          </div>
+        }
+      } @else {
+        <p class="muted">No one has requested another profile in the last 30 days.</p>
+      }
+    </section>
+  } @else if (accounts.error()) {
+    <app-error-notice [error]="accounts.error()" />
+    <div><button type="button" rubyButton (click)="accounts.reload()">Try again</button></div>
+  } @else {
+    <app-loading />
+  }
+
+  @if (settings.hasValue()) {
+    <section class="section" aria-labelledby="signup-heading">
+      <h2 id="signup-heading">Sign-up</h2>
       @let s = settings.value();
       <app-signup-mode [mode]="s.signupMode" (picked)="setMode($event)" />
       <app-error-notice [error]="modeError()" />
+    </section>
+    <section class="section">
       <h2>Last.fm keys</h2>
-      <label class="check">
-        <input
-          #ownKey
-          type="checkbox"
-          [checked]="s.requireOwnKey"
-          (change)="setRequireOwnKey(ownKey.checked)"
-        />
-        <span>
-          Require users to bring their own Last.fm API key
-          <span class="muted small">
-            Accounts must save a key before linking a profile, so imports and sync do not use the
-            server's keys.
-          </span>
-        </span>
-      </label>
+      <ruby-checkbox [checked]="s.requireOwnKey" (checkedChange)="setRequireOwnKey($event)">
+        Require users to bring their own Last.fm API key
+      </ruby-checkbox>
+      <p class="muted small">
+        Users must save a key before linking a profile. Imports and sync then use their key.
+      </p>
       <p class="muted">
         {{ s.lastfmKeyPool.keys }} {{ s.lastfmKeyPool.keys === 1 ? 'key' : 'keys' }} for imports and
         sync.
@@ -59,10 +117,10 @@
           No shared secret is set, so users need their own Last.fm key to connect Last.fm.
         }
       </p>
-    } @else if (settings.error()) {
-      <app-error-notice [error]="settings.error()" />
-    } @else {
-      <app-loading />
-    }
-  </section>
+    </section>
+  } @else if (settings.error()) {
+    <app-error-notice [error]="settings.error()" />
+  } @else {
+    <app-loading />
+  }
 </div>

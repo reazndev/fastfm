@@ -397,6 +397,7 @@ async fn errors_carry_no_etag() {
 #[tokio::test]
 async fn export_streams_ndjson_and_answers_errors_in_json() {
     let store = lfm_store::Store::open_in_memory().unwrap();
+    let owner = store.create_account("owner", "hash", 1).await.unwrap();
     let alice = store.ensure_user("alice").await.unwrap();
     let plays = (0..3)
         .map(|n| lfm_store::Scrobble {
@@ -423,8 +424,62 @@ async fn export_streams_ndjson_and_answers_errors_in_json() {
         body.starts_with(r#"{"uts":1700000002,"artist":"Cher","#),
         "{body}"
     );
+    store.flush_key_usage().await.unwrap();
+    let now = i64::try_from(lfm_api::clock::system_now()).unwrap();
+    let traffic = store.traffic(now).await.unwrap();
+    let totals = traffic.get(&owner.id).unwrap();
+    assert_eq!(totals.requests, 1);
+    assert_eq!(
+        totals.ingress,
+        format!("user=Alice&api_key={KEY}").len() as u64
+    );
+    assert_eq!(totals.egress, body.len() as u64);
     let unknown = get(format!("user=bob&api_key={KEY}")).unwrap();
     let (status, _, body) = exchange_with(app_with(store), unknown).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, r#"{"message":"User not found","error":6}"#);
+}
+
+#[tokio::test]
+async fn traffic_counts_query_form_and_encoded_bytes_only_for_admitted_keys() {
+    let store = lfm_store::Store::open_in_memory().unwrap();
+    let account = store.create_account("owner", "hash", 1).await.unwrap();
+    let app = app_with(store.clone());
+    let uri = long_echo();
+    let query = uri.split_once('?').unwrap().1;
+    let get = Request::get(&uri)
+        .header("accept-encoding", "zstd")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(get).await.unwrap();
+    assert_eq!(header_text(response.headers(), "content-encoding"), "zstd");
+    let tag = header_text(response.headers(), "etag");
+    let sent = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes()
+        .len();
+    store.flush_key_usage().await.unwrap();
+
+    let form = "format=json";
+    let post = Request::post(&uri)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("if-none-match", tag)
+        .body(Body::from(form))
+        .unwrap();
+    let response = app.clone().oneshot(post).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    let invalid = Request::get("/2.0/?method=example.echo&api_key=wrong")
+        .body(Body::empty())
+        .unwrap();
+    app.oneshot(invalid).await.unwrap();
+    store.flush_key_usage().await.unwrap();
+    let now = i64::try_from(lfm_api::clock::system_now()).unwrap();
+    let totals = store.traffic(now).await.unwrap();
+    let row = totals.get(&account.id).unwrap();
+    assert_eq!(row.requests, 2);
+    assert_eq!(row.ingress, (2 * query.len() + form.len()) as u64);
+    assert_eq!(row.egress, sent as u64);
 }

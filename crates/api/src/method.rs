@@ -4,12 +4,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use lfm_core::{ApiError, Params, Response, Style};
-use lfm_store::{MirroredUser, Store};
+use lfm_store::{MirroredUser, RecentTrack, Store};
 
 use crate::auth::{ApiKey, ApiKeys, Session, Sessions};
 use crate::cache::ResponseCache;
 use crate::clock::Clock;
-use crate::now_playing::NowPlayingSource;
 
 /// What a method needs from the caller before it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -58,8 +57,8 @@ pub struct Context<'a> {
     pub now: u64,
     /// The mirrored user named by [`Method::cache_user`], when the store has them.
     pub user: Option<&'a MirroredUser>,
-    /// What mirrored users are playing, when live sync runs.
-    pub now_playing: Option<&'a dyn NowPlayingSource>,
+    /// Playback snapshot used for this recent-tracks response and its cache key.
+    pub now_playing: Option<&'a RecentTrack>,
 }
 
 /// One Last.fm API method. Implementations live in `methods/<package>/<method>.rs`; they parse

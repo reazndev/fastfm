@@ -48,7 +48,7 @@ impl Method for GetRecentTracks {
             let date = date_node("date", u64::try_from(recent.uts).unwrap_or(0));
             scrobble(recent, extended, date)
         });
-        let items = now_playing(ctx, user).into_iter().chain(items);
+        let items = now_playing(ctx).into_iter().chain(items);
         let attrs = ListAttrs::of(&user.name, &listing);
         let root = list_root("recenttracks", "track", attrs, items);
         Ok(Response::new(root).escape_slashes())

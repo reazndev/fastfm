@@ -63,6 +63,10 @@ pub(crate) fn range_plays(
                 stmt = conn.prepare_cached(&raw)?;
                 stmt.query(params![user, from, to])?
             }
+            Segment::Buckets { level, first, end } if kind == Kind::Track => {
+                crate::track_blocks::sum(conn, user, level, first..end, &mut plays)?;
+                continue;
+            }
             Segment::Buckets { level, first, end } => {
                 stmt = conn.prepare_cached(&rolled)?;
                 stmt.query(params![user, level, first, end])?

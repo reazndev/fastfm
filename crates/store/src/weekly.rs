@@ -10,7 +10,7 @@ use crate::users::bump_version;
 impl Store {
     /// Replaces the user's weekly chart list.
     pub async fn replace_weekly_charts(&self, user: UserId, charts: Vec<TimeRange>) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             tx.prepare_cached("DELETE FROM weekly_chart_list WHERE user_id = ?1")?.execute([user])?;
             let sql = "INSERT INTO weekly_chart_list (user_id, from_uts, to_uts) VALUES (?1, ?2, ?3) \
                        ON CONFLICT DO UPDATE SET to_uts = excluded.to_uts";

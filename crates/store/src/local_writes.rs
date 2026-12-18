@@ -30,7 +30,7 @@ impl Store {
         remove: Vec<Scrobble>,
         keep: Vec<Scrobble>,
     ) -> Result<()> {
-        self.write(move |tx| {
+        self.write_user(user, move |tx| {
             let removed = remove_each(tx, user, &remove)?;
             let missing = missing(tx, user, &keep)?;
             append(tx, user, &missing)?;
@@ -45,7 +45,8 @@ impl Store {
     /// Marks the user's data as changed, so cached responses drop, as a new now-playing track
     /// needs.
     pub async fn touch_user(&self, user: UserId) -> Result<()> {
-        self.write(move |tx| bump_version(tx, user)).await
+        self.write_user(user, move |tx| bump_version(tx, user))
+            .await
     }
 
     /// The token whether or not it has expired, so `auth.getSession` can tell an expired token

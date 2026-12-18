@@ -360,3 +360,114 @@ async fn upstream_cache_round_trip() {
     assert_eq!(db.store.cache_purge(15).await.unwrap(), 0);
     assert_eq!(db.store.cache_purge(21).await.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn large_cache_entries_shrink_and_can_be_replaced_with_plain_bytes() {
+    let db = TestDb::new();
+    let mut entry = CachedResponse {
+        body: include_bytes!("../../../fixtures/user.getRecentTracks/limit-1000.json").to_vec(),
+        status: 200,
+        content_type: "application/json".to_owned(),
+        headers: String::new(),
+        fetched_at: 10,
+        expires_at: 20,
+    };
+    db.store
+        .cache_put("page", "json", entry.clone())
+        .await
+        .unwrap();
+    let size: usize = Connection::open(db.dir.path().join("test.db.cache"))
+        .unwrap()
+        .query_row("SELECT length(body) FROM upstream_cache", [], |r| r.get(0))
+        .unwrap();
+    assert!(size * 10 < entry.body.len());
+    assert_eq!(
+        db.store.cache_get("page", "json").await.unwrap(),
+        Some(entry.clone())
+    );
+    entry.body = b"{}".to_vec();
+    db.store
+        .cache_put("page", "json", entry.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        db.store.cache_get("page", "json").await.unwrap(),
+        Some(entry)
+    );
+}
+
+#[tokio::test]
+async fn profile_totals_cover_thirty_utc_dates() {
+    let h = TestDb::new();
+    let id = h.store.create_account("owner", "hash", 1).await.unwrap().id;
+    let day = 86_400;
+    for date in [1, 2, 31] {
+        h.store.note_profile_read(id, "Guest", date * day);
+        h.store.note_traffic(id, date * day, 40, 100);
+    }
+    h.store.flush_key_usage().await.unwrap();
+    let totals = h.store.profile_requests(31 * day).await.unwrap();
+    assert_eq!(totals[0].requests, 2);
+    assert_eq!(h.store.traffic(31 * day).await.unwrap()[&id].ingress, 80);
+    h.store.purge_request_totals(32 * day).await.unwrap();
+    assert_eq!(h.store.traffic(31 * day).await.unwrap()[&id].egress, 100);
+    let totals = h.store.profile_requests(31 * day).await.unwrap();
+    assert_eq!(totals[0].requests, 1);
+}
+
+#[tokio::test]
+async fn failed_flush_keeps_counts_for_the_next_batch() {
+    let db = TestDb::new();
+    let id = db
+        .store
+        .create_account("owner", "hash", 1)
+        .await
+        .unwrap()
+        .id;
+    db.raw()
+        .execute_batch(
+            "CREATE TRIGGER fail_write BEFORE INSERT ON api_traffic
+         BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+        )
+        .unwrap();
+    db.store.note_traffic(id, 1, 50, 400);
+    db.store.note_profile_read(id, "Guest", 1);
+    assert!(db.store.flush_key_usage().await.is_err());
+    db.raw().execute_batch("DROP TRIGGER fail_write").unwrap();
+    db.store.note_traffic(id, 2, 10, 0);
+    db.store.flush_key_usage().await.unwrap();
+    let totals = db.store.traffic(3).await.unwrap()[&id];
+    assert_eq!(
+        (totals.requests, totals.ingress, totals.egress),
+        (2, 60, 400)
+    );
+    assert_eq!(db.store.profile_requests(3).await.unwrap()[0].requests, 1);
+}
+
+#[tokio::test]
+async fn reading_reports_does_not_commit_or_lose_pending_counts() {
+    let db = TestDb::new();
+    let id = db
+        .store
+        .create_account("owner", "hash", 1)
+        .await
+        .unwrap()
+        .id;
+    db.store.note_traffic(id, 1, 100, 300);
+    db.store.note_profile_read(id, "Guest", 1);
+    assert_eq!(db.store.traffic(1).await.unwrap()[&id].requests, 1);
+    assert_eq!(db.store.profile_page(1, 0, 50).await.unwrap().len(), 1);
+    assert_eq!(db.raw().query_row(
+        "SELECT (SELECT count(*) FROM profile_requests) + (SELECT count(*) FROM api_traffic)",
+        [], |r| r.get::<_, u64>(0)).unwrap(), 0);
+    for _ in 0..10 {
+        let (flush, traffic, profiles) = tokio::join!(
+            db.store.flush_key_usage(),
+            db.store.traffic(1),
+            db.store.profile_page(1, 0, 50)
+        );
+        flush.unwrap();
+        assert_eq!(traffic.unwrap()[&id].requests, 1);
+        assert_eq!(profiles.unwrap()[0].requests, 1);
+    }
+}

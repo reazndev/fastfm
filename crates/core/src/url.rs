@@ -38,8 +38,8 @@ pub fn user_url(user: &str) -> String {
     out
 }
 
-/// Encodes one path segment the way Last.fm does: space becomes `+`, letters, digits and
-/// `-_.!~*(),&:$;=@` stay, everything else is percent-encoded as UTF-8 with uppercase hex.
+/// Last.fm uses `+` for a space and double-encodes a literal plus as `%252B`.
+/// Letters, digits and `-_.!~*(),&:$;=@` stay. Other bytes use uppercase percent escapes.
 ///
 /// Observed in the 2026-11-12 fixtures: `,()&:$;=@*` stay; space, `/`, `'`, `"`, `#`, `%`, `?`,
 /// `[]{}<>` and non-ASCII are encoded. `!` appears both ways (Last.fm keeps each entity's URL as
@@ -48,6 +48,7 @@ pub fn encode_name(name: &str, out: &mut String) {
     for byte in name.bytes() {
         match byte {
             b' ' => out.push('+'),
+            b'+' => out.push_str("%252B"),
             b'A'..=b'Z'
             | b'a'..=b'z'
             | b'0'..=b'9'

@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 
 import { ErrorNotice } from '../../shared/error-notice';
 
@@ -7,7 +9,7 @@ import { ErrorNotice } from '../../shared/error-notice';
 @Component({
   selector: 'app-link-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ErrorNotice],
+  imports: [RubyButton, RubyFieldImports, FormsModule, ErrorNotice],
   template: `
     <div class="stack">
       <h1>Mirror your Last.fm profile</h1>
@@ -19,16 +21,18 @@ import { ErrorNotice } from '../../shared/error-notice';
     <form class="stack" (ngSubmit)="linked.emit(username().trim())">
       <label class="field">
         Last.fm username
-        <input
-          name="lastfm"
-          required
-          autocapitalize="off"
-          spellcheck="false"
-          [(ngModel)]="username"
-        />
+        <ruby-field
+          ><input
+            rubyInput
+            name="lastfm"
+            required
+            autocapitalize="off"
+            spellcheck="false"
+            [(ngModel)]="username"
+        /></ruby-field>
       </label>
       <app-error-notice [error]="error()" />
-      <button type="submit" class="button primary" [disabled]="busy() || !username().trim()">
+      <button type="submit" rubyButton variant="primary" [disabled]="busy() || !username().trim()">
         {{ busy() ? 'Starting…' : 'Start import' }}
       </button>
     </form>

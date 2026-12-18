@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { LinkStatus } from '../../api/models';
 import { formatCount, formatTime } from '../../shared/format';
@@ -8,7 +9,7 @@ import { formatCount, formatTime } from '../../shared/format';
 @Component({
   selector: 'app-link-status',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink],
+  imports: [RubyButton, RouterLink],
   templateUrl: './link-status.html',
   styles: `
     :host {

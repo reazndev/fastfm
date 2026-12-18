@@ -19,7 +19,8 @@ struct JsonError {
 }
 
 /// Finds a Last.fm error in a JSON, JSONP or XML body.
-pub(crate) fn detect_error(body: &[u8]) -> Option<LastFmError> {
+#[must_use]
+pub fn detect_error(body: &[u8]) -> Option<LastFmError> {
     let text = std::str::from_utf8(body).ok()?;
     json_error(text).or_else(|| xml_error(text))
 }

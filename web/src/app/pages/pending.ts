@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { RubyButton } from '@reazndev/ruby-ui/actions';
 
 import { SessionService } from '../api/session.service';
 import { ErrorNotice } from '../shared/error-notice';
@@ -11,7 +12,7 @@ const CHECK_EVERY = 15_000;
 @Component({
   selector: 'app-pending-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorNotice],
+  imports: [RubyButton, ErrorNotice],
   template: `
     <div class="page">
       <div class="stack">
@@ -23,10 +24,12 @@ const CHECK_EVERY = 15_000;
       </div>
       <app-error-notice [error]="error()" />
       <div class="row">
-        <button type="button" class="button primary" [disabled]="busy()" (click)="check()">
+        <button type="button" rubyButton variant="primary" [disabled]="busy()" (click)="check()">
           Check again
         </button>
-        <button type="button" class="button text" (click)="logout()">Log out</button>
+        <button type="button" rubyButton variant="ghost" size="sm" (click)="logout()">
+          Log out
+        </button>
       </div>
     </div>
   `,

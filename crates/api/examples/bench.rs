@@ -7,9 +7,13 @@
 //! `LFM_BENCH_DB=<copy of data/lfm.db> LFM_BENCH_USER=syntiiix LFM_BENCH_NOW=1794518863 \
 //!  cargo run -p lfm-api --release --example bench`
 //!
-//! Use a copy: opening the database applies pending migrations.
+//! Use a copy: opening the database applies pending migrations. Set `LFM_BENCH_BURST=1` to
+//! measure concurrent cold reads instead. That run writes 16,000 plays for `bench-import`.
 #![allow(clippy::print_stdout, reason = "the benchmark reports to the terminal")]
 #![allow(clippy::expect_used, reason = "a benchmark stops on the first failure")]
+
+#[path = "bench/burst.rs"]
+mod burst;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -119,6 +123,9 @@ async fn main() {
         .and_then(|now| now.parse().ok())
         .map_or(Clock::System, Clock::Fixed);
     let store = Store::open(&path).expect("open the database");
+    if std::env::var("LFM_BENCH_BURST").as_deref() == Ok("1") {
+        return burst::run(&dispatcher(store, clock, 0), &user).await;
+    }
     for (label, cache) in [("uncached", 0), ("cached", 64 << 20)] {
         let d = dispatcher(store.clone(), clock, cache);
         for (method, extra) in CASES {

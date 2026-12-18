@@ -7,7 +7,7 @@
 
 use bytes::Bytes;
 use lfm_core::{ApiError, Format, ImageSize, Node, Output, Params, Text, image_url, json};
-use lfm_store::{Page, RecentTrack, Store, StoreError, TimeRange, UserId};
+use lfm_store::{AccountId, HistoryCursor, RecentTrack, Store, StoreError, TimeRange};
 
 use crate::dispatch::Dispatcher;
 use crate::methods::shared::{OrFailed, artist_of, history_range};
@@ -23,10 +23,7 @@ pub const NDJSON: &str = "application/x-ndjson";
 #[derive(Debug)]
 pub struct Export {
     store: Store,
-    user: UserId,
-    range: TimeRange,
-    page: u32,
-    done: bool,
+    cursor: Option<HistoryCursor>,
 }
 
 impl Dispatcher {
@@ -36,48 +33,74 @@ impl Dispatcher {
     /// # Errors
     /// A missing or invalid key, or a user this instance does not mirror.
     pub async fn export(&self, params: &Params) -> Result<Export, Reply> {
-        let fail = |error: ApiError| error_reply(&Output::plain(Format::Json), &error, CLASSIC);
-        let key = params.required("api_key").map_err(fail)?;
-        self.api_key(key).await.map_err(fail)?;
-        let not_found = || fail(ApiError::not_found("User not found"));
+        self.export_with_owner(params).await.0
+    }
+
+    /// Identifies the key owner even when the requested profile is unavailable.
+    pub async fn export_with_owner(
+        &self,
+        params: &Params,
+    ) -> (Result<Export, Reply>, Option<AccountId>) {
+        let key = match params.required("api_key") {
+            Ok(key) => key,
+            Err(error) => return (Err(export_error(&error)), None),
+        };
+        let owner = match self.api_key(key).await {
+            Ok(owner) => owner,
+            Err(error) => return (Err(export_error(&error)), None),
+        };
+        let result = self.start_export(params).await;
+        if result.is_ok()
+            && let Some(user) = params.optional("user")
+        {
+            self.note_read(&owner, user);
+        }
+        (result, Some(AccountId(owner.account_id)))
+    }
+
+    async fn start_export(&self, params: &Params) -> Result<Export, Reply> {
+        let not_found = || export_error(&ApiError::not_found("User not found"));
         let name = params.optional("user").ok_or_else(not_found)?;
         let store = &self.services().store;
-        let user = store.user_by_name(name).await.or_failed().map_err(fail)?;
+        let user = store
+            .user_by_name(name)
+            .await
+            .or_failed()
+            .map_err(|error| export_error(&error))?;
         let user = user.ok_or_else(not_found)?;
-        // Ending the range now keeps the pages still while new scrobbles arrive.
+        // Exclude plays dated after the export request.
         let now = i64::try_from(self.services().clock.now()).unwrap_or(i64::MAX);
         let range = history_range(params);
         Ok(Export {
             store: store.clone(),
-            user: user.id,
-            range: TimeRange::new(range.from, range.to.min(now.saturating_add(1))),
-            page: 1,
-            done: false,
+            cursor: Some(HistoryCursor::new(
+                user.id,
+                TimeRange::new(range.from, range.to.min(now.saturating_add(1))),
+            )),
         })
     }
+}
+
+fn export_error(error: &ApiError) -> Reply {
+    error_reply(&Output::plain(Format::Json), error, CLASSIC)
 }
 
 impl Export {
     /// The next lines of the export, or `None` when it is complete.
     pub async fn next_chunk(&mut self) -> Option<Result<Bytes, StoreError>> {
-        if self.done {
-            return None;
-        }
-        let page = Page::new(self.page, CHUNK);
-        let listing = match self.store.recent_tracks(self.user, self.range, page).await {
-            Ok(listing) => listing,
-            Err(error) => {
-                self.done = true;
-                return Some(Err(error));
+        let cursor = self.cursor.take()?;
+        let items = match self.store.history_chunk(cursor, CHUNK).await {
+            Ok((items, next)) => {
+                self.cursor = next;
+                items
             }
+            Err(error) => return Some(Err(error)),
         };
-        self.page = self.page.saturating_add(1);
-        self.done = listing.items.len() < usize::try_from(CHUNK).unwrap_or(usize::MAX);
-        if listing.items.is_empty() {
+        if items.is_empty() {
             return None;
         }
-        let mut out = Vec::with_capacity(listing.items.len() * 320);
-        for scrobble in &listing.items {
+        let mut out = Vec::with_capacity(items.len() * 320);
+        for scrobble in &items {
             json::render_value(&line(scrobble), &mut out);
             out.push(b'\n');
         }

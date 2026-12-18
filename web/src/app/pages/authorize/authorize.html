@@ -24,7 +24,13 @@
       </dl>
       <app-error-notice [error]="approveError()" />
       <div>
-        <button type="button" class="button primary" [disabled]="approving()" (click)="approve()">
+        <button
+          type="button"
+          rubyButton
+          variant="primary"
+          [disabled]="approving()"
+          (click)="approve()"
+        >
           Allow access
         </button>
       </div>
