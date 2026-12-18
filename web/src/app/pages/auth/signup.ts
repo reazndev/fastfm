@@ -8,6 +8,8 @@ import {
   signal,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { RubyLink } from '@reazndev/ruby-ui/actions';
+import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
 import { ApiError } from '../../api/api-error';
 import { SignupInfo } from '../../api/models';
@@ -28,15 +30,15 @@ export function signupHint(info: SignupInfo): string | null {
 @Component({
   selector: 'app-signup-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CredentialsForm, RouterLink],
+  imports: [RubyLink, RubyAlert, CredentialsForm, RouterLink],
   template: `
     <div class="page">
       <h1>Create account</h1>
       @let mode = signupInfo();
       @if (closed() || (mode?.hasAccounts && mode?.mode === 'closed')) {
-        <p class="notice" role="status">
-          Sign-up is closed on this server. Ask an admin to open it.
-        </p>
+        <div role="status">
+          <ruby-alert> Sign-up is closed on this server. Ask an admin to open it. </ruby-alert>
+        </div>
       } @else {
         @if (mode && hint(mode); as line) {
           <p class="muted">{{ line }}</p>
@@ -51,7 +53,7 @@ export function signupHint(info: SignupInfo): string | null {
         />
       }
       <p class="muted">
-        Have an account? <a routerLink="/login" [queryParams]="{ next: next() }">Log in</a>
+        Have an account? <a rubyLink routerLink="/login" [queryParams]="{ next: next() }">Log in</a>
       </p>
     </div>
   `,

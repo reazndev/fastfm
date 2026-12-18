@@ -110,10 +110,14 @@ pub(crate) async fn disable(
     let id = AccountId(id);
     state.store.disable_account(id).await?;
     state.refresh_keys().await;
+    for user in state.store.tracked_profiles(Some(id)).await? {
+        crate::link::stop_if_unused(&state, user.id, &user.name).await?;
+    }
     if let Some(name) = linked_user(&state, id).await?
         && let Some(user) = state.store.user_by_name(&name).await?
     {
-        state.sync.unfollow(user.id).await;
+        state.sync.use_key(&name, None);
+        crate::link::stop_if_unused(&state, user.id, &name).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,0 +1,89 @@
+<div class="page">
+  <div class="stack">
+    @if (instance()) {
+      <div><a rubyLink routerLink="/admin">Admin</a></div>
+      <h1>Instance profiles</h1>
+    } @else {
+      <h1>Tracked profiles</h1>
+    }
+    <p class="muted">
+      @if (instance()) {
+        Keep public Last.fm profiles in sync for the whole instance.
+      } @else {
+        Track public Last.fm profiles and keep their scrobbles in sync.
+      }
+    </p>
+  </div>
+  <app-profile-form
+    action="Track profile"
+    [(username)]="username"
+    [busy]="working() === 'add'"
+    [error]="error()"
+    (linked)="change($event)"
+  />
+  @if (profiles.hasValue()) {
+    @if (profiles.value().length) {
+      <ruby-table
+        [data]="profiles.value()"
+        [columns]="columns"
+        narrow="stack"
+        look="panel"
+        aria-label="Tracked profiles"
+      >
+        <ng-template rubyCell="import" let-row>
+          @let job = row.import;
+          @switch (job?.status) {
+            @case ('done') {
+              <ruby-badge tone="success">Syncing</ruby-badge>
+            }
+            @case ('private') {
+              <ruby-badge tone="warning">Private</ruby-badge>
+            }
+            @case ('failed') {
+              <ruby-badge tone="danger">Import failed</ruby-badge>
+            }
+            @case ('running') {
+              <div class="progress">
+                <span
+                  >Importing {{ count(job.imported) }}
+                  @if (job.estimatedTotal) {
+                    of about {{ count(job.estimatedTotal) }}
+                  }
+                </span>
+                <ruby-progress
+                  [value]="job.estimatedTotal ? job.imported : null"
+                  [max]="job.estimatedTotal || 1"
+                  [attr.aria-label]="'Import progress for ' + row.username"
+                />
+              </div>
+            }
+            @default {
+              <ruby-badge>Queued</ruby-badge>
+            }
+          }
+        </ng-template>
+        <ng-template rubyCell="scrobbles" let-row>{{ count(row.scrobbles) }}</ng-template>
+        <ng-template rubyCell="cursor" let-row>{{
+          row.cursor ? time(row.cursor) : 'Waiting for sync'
+        }}</ng-template>
+        <ng-template rubyCell="actions" let-row>
+          <app-confirm-button
+            [icon]="remove"
+            [label]="'Stop tracking ' + row.username"
+            [question]="'Stop tracking ' + row.username + '? Imported scrobbles stay here.'"
+            confirmLabel="Stop tracking"
+            [busy]="working() !== null"
+            (confirmed)="change(row.id)"
+          />
+        </ng-template>
+      </ruby-table>
+    } @else {
+      <ruby-empty-state variant="row" text="No tracked profiles yet." />
+    }
+  } @else if (profiles.error()) {
+    <app-error-notice [error]="profiles.error()" />
+    <div><button type="button" rubyButton (click)="profiles.reload()">Try again</button></div>
+  } @else {
+    <app-loading />
+  }
+</div>

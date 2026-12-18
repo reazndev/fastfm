@@ -1,18 +1,24 @@
 <header class="bar">
   <a class="brand" routerLink="/"><span class="dot" aria-hidden="true"></span>lfm-mirror</a>
   @if (session.account(); as account) {
-    @if (account.status === 'active') {
-      <nav class="nav" aria-label="Main">
-        <a routerLink="/" routerLinkActive="current" [routerLinkActiveOptions]="{ exact: true }"
-          >Home</a
-        >
-        <a routerLink="/keys" routerLinkActive="current">Keys</a>
-        @if (session.isAdmin()) {
-          <a routerLink="/admin" routerLinkActive="current">Admin</a>
-        }
-      </nav>
-    }
     @defer (on immediate) {
+      @if (account.status === 'active') {
+        <nav class="nav" aria-label="Main">
+          @for (link of links(); track link.path) {
+            <a
+              rubyButton
+              size="sm"
+              [routerLink]="link.path"
+              routerLinkActive
+              #route="routerLinkActive"
+              ariaCurrentWhenActive="page"
+              [routerLinkActiveOptions]="{ exact: link.path === '/' }"
+              [variant]="route.isActive ? 'secondary' : 'ghost'"
+              >{{ link.label }}</a
+            >
+          }
+        </nav>
+      }
       <app-account-menu [account]="account" (loggedOut)="logout()" />
     }
   }

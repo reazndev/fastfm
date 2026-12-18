@@ -119,13 +119,14 @@ pub(crate) async fn update(
     Ok(())
 }
 
-/// The Last.fm users that active accounts link, with each account's own key registered.
+/// Tracked and linked profiles share a poller. A linked account supplies its own key first.
 pub(crate) async fn linked_users(state: &AppState) -> Result<Vec<String>, WebError> {
     let accounts = state
         .store
         .list_accounts(Some(AccountStatus::Active))
         .await?;
-    Ok(accounts
+    let tracked = state.store.tracked_names().await?;
+    let mut names: Vec<_> = accounts
         .iter()
         .filter_map(|account| Some((account, account.lastfm_user.clone()?)))
         .map(|(account, name)| {
@@ -135,7 +136,29 @@ pub(crate) async fn linked_users(state: &AppState) -> Result<Vec<String>, WebErr
             state.sync.use_key(&name, own_key);
             name
         })
-        .collect())
+        .collect();
+    let linked: BTreeSet<_> = names.iter().map(|name| fold(name)).collect();
+    names.extend(
+        tracked
+            .into_iter()
+            .filter(|name| !linked.contains(&fold(name))),
+    );
+    Ok(names)
+}
+
+/// Keep the shared poller while any independent source still needs it.
+pub(crate) async fn stop_if_unused(
+    state: &AppState,
+    user: lfm_store::UserId,
+    name: &str,
+) -> Result<(), WebError> {
+    let key = fold(name);
+    if !state.config.fixed.iter().any(|fixed| fold(fixed) == key)
+        && !state.store.is_tracked(user).await?
+    {
+        state.sync.unfollow(user).await;
+    }
+    Ok(())
 }
 
 /// The account other than `account` that links `lastfm_user`, if any.

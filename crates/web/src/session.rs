@@ -147,7 +147,7 @@ impl FromRequestParts<AppState> for Member {
 
 /// An active admin.
 #[derive(Debug)]
-pub(crate) struct Admin;
+pub(crate) struct Admin(pub(crate) lfm_store::AccountId);
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = WebError;
@@ -155,7 +155,7 @@ impl FromRequestParts<AppState> for Admin {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, WebError> {
         let Member(account) = Member::from_request_parts(parts, state).await?;
         if account.role == Role::Admin {
-            Ok(Self)
+            Ok(Self(account.id))
         } else {
             Err(WebError::admin_only())
         }

@@ -8,7 +8,8 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
+import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
 import { LastfmService } from '../../api/lastfm.service';
 import { LinkStatus } from '../../api/models';
@@ -43,6 +44,8 @@ export function needsOwnKey(status: LinkStatus): boolean {
   selector: 'app-home-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    RubyLink,
+    RubyAlert,
     RubyButton,
     ClientSetup,
     ErrorNotice,
@@ -57,9 +60,9 @@ export function needsOwnKey(status: LinkStatus): boolean {
       @if (status.hasValue()) {
         @let current = status.value();
         @if (current.credentials.error; as problem) {
-          <p class="notice" role="alert">
-            {{ problem }} <a routerLink="/settings">Open settings</a>
-          </p>
+          <ruby-alert status="danger">
+            {{ problem }} <a rubyLink routerLink="/settings">Open settings</a>
+          </ruby-alert>
         }
         @if (current.username) {
           <app-link-status [status]="current" [retrying]="busy()" (retried)="retry()" />
@@ -70,7 +73,7 @@ export function needsOwnKey(status: LinkStatus): boolean {
             <h1>Add your Last.fm API key</h1>
             <p class="muted">
               This server asks every account for its own key before mirroring a profile. You can
-              change it later in <a routerLink="/settings">settings</a>.
+              change it later in <a rubyLink routerLink="/settings">settings</a>.
             </p>
           </div>
           <app-own-key-form [busy]="busy()" [error]="actionError()" (saved)="saveKey($event)" />

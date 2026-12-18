@@ -42,6 +42,23 @@ curl 'http://localhost:3055/2.0/?method=user.getRecentTracks&user=YOU&api_key=YO
 To serve it publicly, set `LFM_PUBLIC_URL`, `LFM_TRUST_PROXY` and `LFM_SETUP_TOKEN`. See
 [docs/operations.md](docs/operations.md) for every setting, HTTPS, backups and upgrades.
 
+## Track public profiles
+
+Open **Profiles** and enter a public Last.fm username. Each active member has a personal
+list. Members can try to add profiles five times per rolling hour, including duplicates and
+failed Last.fm lookups. Linking a username on Home with the shared key uses the same budget.
+Viewing and removing profiles have no limit. Admins are exempt and
+can use **Admin → Instance profiles** to track a profile independently of any account.
+
+FastFM needs a shared Last.fm key to start tracking. Everyone following the same profile
+shares one import and sync job. Tracking gives no permission to write to Last.fm.
+
+Admins can select a name in **Requests for other profiles** to fill in the instance form.
+Each successful addition counts as one request by the person adding it, except for their
+own linked profile. Background sync doesn't count. **Stop tracking** keeps imported history.
+Sync continues while an active member follows or links the profile, an admin tracks it for
+the instance, or the operator lists it in `LFM_FOLLOW`.
+
 ## Scrobble storage
 
 FastFM updates only changed plays during sync and packs track counts by time range.
@@ -68,7 +85,8 @@ cache hits. Catalogue requests count only when FastFM finds the local profile an
 Linking a profile clears your earlier requests for it. Use **Show more** to load another 50 rows.
 
 The Angular app uses the local Ruby UI 0.1.0 package in `web/vendor/`. The web and Docker
-builds use the same archive and need no separate Ruby UI checkout.
+builds use the same archive and need no separate Ruby UI checkout. Ruby UI handles navigation,
+copy buttons, import progress, account badges and settings alongside the forms and tables.
 
 ## Docs
 

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyEmptyState } from '@reazndev/ruby-ui/feedback';
 
 import { KeysService } from '../../api/keys.service';
 import { ApiKey, KeyScope } from '../../api/models';
@@ -11,7 +12,7 @@ import { KeyRow } from './key-row';
 @Component({
   selector: 'app-keys-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RubyButton, ErrorNotice, KeyForm, KeyRow, Loading],
+  imports: [RubyEmptyState, RubyButton, ErrorNotice, KeyForm, KeyRow, Loading],
   template: `
     <div class="page">
       <div class="stack">
@@ -26,7 +27,7 @@ import { KeyRow } from './key-row';
           @for (key of keys.value(); track key.key) {
             <app-key-row [apiKey]="key" [busy]="revoking() === key.key" (revoked)="revoke(key)" />
           } @empty {
-            <p class="muted">No keys yet. Create one for each app you use.</p>
+            <ruby-empty-state variant="row" text="No keys yet. Create one for each app you use." />
           }
           <app-error-notice [error]="revokeError()" />
         } @else if (keys.error()) {

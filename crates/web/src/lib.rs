@@ -106,7 +106,7 @@ impl Web {
         Arc::new(Accounts(self.state.clone()))
     }
 
-    /// The Last.fm users that active accounts link, which the server keeps in sync. Accounts
+    /// Profiles tracked by admins or linked to active accounts. Accounts
     /// with their own Last.fm key get it registered with the sync service first, so the
     /// import and live sync of their user use it.
     pub async fn linked_users(&self) -> Result<Vec<String>, WebError> {

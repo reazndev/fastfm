@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, input, output, viewChild } from '@angular/core';
-import { RubyIconData } from '@reazndev/ruby-ui/icons';
 import { RubyButton, RubyIconButton } from '@reazndev/ruby-ui/actions';
-import { RubyPopoverImports } from '@reazndev/ruby-ui/overlays';
+import { RubyIconData } from '@reazndev/ruby-ui/icons';
+import { RubyPopoverImports, RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 import { NgpPopoverTrigger } from 'ng-primitives/popover';
 
 /** The confirmation floats above its row so the table keeps its column widths. */
 @Component({
-  imports: [RubyButton, RubyIconButton, RubyPopoverImports],
+  imports: [RubyTooltipTrigger, RubyButton, RubyIconButton, RubyPopoverImports],
   selector: 'app-confirm-button',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -18,7 +18,7 @@ import { NgpPopoverTrigger } from 'ng-primitives/popover';
         size="sm"
         [icon]="symbol"
         [aria-label]="label()"
-        [title]="label()"
+        [rubyTooltip]="label()"
         [disabled]="busy()"
         [rubyPopoverTrigger]="panel"
       ></button>

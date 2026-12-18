@@ -1,4 +1,4 @@
-/* Form fields, buttons and notices. */
+/* Form layout. */
 
 .field {
   display: flex;
@@ -6,12 +6,6 @@
   gap: var(--space-1);
   font-size: 13px;
   font-weight: 500;
-}
-
-.notice {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: var(--space-3) var(--space-4);
 }
 
 /* A one-line form: fields that grow, then the button on their baseline. */

@@ -6,9 +6,13 @@ import {
   resource,
   signal,
 } from '@angular/core';
-import { RubyButton } from '@reazndev/ruby-ui/actions';
-import { RubyCheckbox } from '@reazndev/ruby-ui/choice';
+import { RouterLink } from '@angular/router';
+import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
+import { RubySwitch } from '@reazndev/ruby-ui/choice';
 import { RubyTableImports, RubyColumn } from '@reazndev/ruby-ui/data';
+import { RubyBadge } from '@reazndev/ruby-ui/display';
+import { RubyEmptyState } from '@reazndev/ruby-ui/feedback';
+import { RubySettingsImports } from '@reazndev/ruby-ui/patterns';
 
 import { formatCount, formatTime, formatStorage, formatBytes } from '../../shared/format';
 import { AccountAction, AdminService } from '../../api/admin.service';
@@ -35,8 +39,13 @@ export function byPendingFirst<T extends Account>(accounts: T[]): T[] {
   selector: 'app-admin-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    RouterLink,
+    RubyLink,
+    RubySettingsImports,
+    RubyEmptyState,
+    RubyBadge,
     RubyTableImports,
-    RubyCheckbox,
+    RubySwitch,
     RubyButton,
     AccountActions,
     ErrorNotice,
@@ -45,7 +54,11 @@ export function byPendingFirst<T extends Account>(accounts: T[]): T[] {
   ],
   templateUrl: './admin.html',
   styles: `
+    .identity .row {
+      gap: var(--space-1);
+    }
     .identity {
+      justify-items: start;
       display: grid;
       gap: 2px;
       padding-block: 8px;

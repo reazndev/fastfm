@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { RubyLink } from '@reazndev/ruby-ui/actions';
+import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
 import { toApiError } from '../api/api-error';
 
@@ -7,15 +9,15 @@ import { toApiError } from '../api/api-error';
 @Component({
   selector: 'app-error-notice',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink],
+  imports: [RubyLink, RubyAlert, RouterLink],
   template: `
     @if (apiError(); as e) {
-      <p class="error" role="alert">
+      <ruby-alert status="danger">
         {{ e.message }}
         @if (e.is('not_logged_in')) {
-          <a routerLink="/login">Log in</a>
+          <a rubyLink routerLink="/login">Log in</a>
         }
-      </p>
+      </ruby-alert>
     }
   `,
   styles: `

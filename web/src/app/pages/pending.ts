@@ -24,7 +24,7 @@ const CHECK_EVERY = 15_000;
       </div>
       <app-error-notice [error]="error()" />
       <div class="row">
-        <button type="button" rubyButton variant="primary" [disabled]="busy()" (click)="check()">
+        <button type="button" rubyButton variant="primary" [loading]="busy()" (click)="check()">
           Check again
         </button>
         <button type="button" rubyButton variant="ghost" size="sm" (click)="logout()">

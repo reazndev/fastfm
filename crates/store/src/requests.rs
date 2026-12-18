@@ -64,6 +64,16 @@ fn oldest(now: i64) -> i64 {
     day_of(now) - 29
 }
 
+/// Names accepted for profile tracking and request reports.
+#[must_use]
+pub fn valid_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
 impl Store {
     /// Records payload sizes without retaining URLs, keys or bodies.
     pub fn note_traffic(&self, account: AccountId, now: i64, ingress: u64, egress: u64) {
@@ -113,13 +123,7 @@ impl Store {
     /// Counts a successful profile read without a database round trip.
     pub fn note_profile_read(&self, account: AccountId, profile: &str, now: i64) {
         let name = profile.trim();
-        if account.0 <= 0
-            || name.is_empty()
-            || name.len() > 64
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
-        {
+        if account.0 <= 0 || !valid_profile_name(name) {
             return;
         }
         let mut batch = self

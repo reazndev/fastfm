@@ -179,6 +179,7 @@ fn web_config(config: &Config) -> WebConfig {
     let web = WebConfig::new(&config.data_dir)
         .cookies(config.cookies)
         .trust_proxy(config.trust_proxy)
+        .fixed_profiles(config.follow.clone())
         .key_pool_size(config.lastfm_keys.len());
     let web = match &config.setup_token {
         Some(token) => web.setup_token(token.as_str()),

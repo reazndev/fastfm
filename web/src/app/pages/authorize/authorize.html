@@ -14,21 +14,25 @@
           <strong>{{ session.account()?.username }}</strong> on this server.
         </p>
       </div>
-      <dl>
-        <dt>API key</dt>
-        <dd class="mono">{{ r.apiKey }}</dd>
+      <ruby-description-list>
+        <div>
+          <dt>API key</dt>
+          <dd class="mono">{{ r.apiKey }}</dd>
+        </div>
         @if (r.owner) {
-          <dt>Key owner</dt>
-          <dd>{{ r.owner }}</dd>
+          <div>
+            <dt>Key owner</dt>
+            <dd>{{ r.owner }}</dd>
+          </div>
         }
-      </dl>
+      </ruby-description-list>
       <app-error-notice [error]="approveError()" />
       <div>
         <button
           type="button"
           rubyButton
           variant="primary"
-          [disabled]="approving()"
+          [loading]="approving()"
           (click)="approve()"
         >
           Allow access

@@ -2,7 +2,7 @@
 <div class="stack">
   <h1>{{ s.username }}</h1>
   <p class="muted">
-    Mirrored from <a [href]="profileUrl()" target="_blank" rel="noopener">Last.fm</a>
+    Mirrored from <a rubyLink [href]="profileUrl()" target="_blank" rel="noopener">Last.fm</a>
   </p>
 </div>
 
@@ -11,31 +11,33 @@
   @if (s.import; as job) {
     @switch (job.status) {
       @case ('done') {
-        <p>Done. {{ count(job.imported) }} scrobbles imported.</p>
+        <div class="row">
+          <ruby-badge tone="success">Done</ruby-badge> {{ count(job.imported) }} scrobbles imported.
+        </div>
       }
       @case ('private') {
-        <p role="alert">{{ job.error }}</p>
+        <ruby-alert status="danger">{{ job.error }}</ruby-alert>
         <div>
-          <button type="button" rubyButton [disabled]="retrying()" (click)="retried.emit()">
-            {{ retrying() ? 'Retrying…' : 'Retry import' }}
+          <button type="button" rubyButton [loading]="retrying()" (click)="retried.emit()">
+            Retry import
           </button>
         </div>
       }
       @case ('failed') {
         <p>Stopped after {{ count(job.imported) }} scrobbles.</p>
         @if (job.error; as error) {
-          <p class="small error" role="alert">{{ error }}</p>
+          <ruby-alert status="danger">{{ error }}</ruby-alert>
         }
       }
       @case ('queued') {
         <p class="muted" role="status">Waiting to start…</p>
       }
       @default {
-        <progress
-          [value]="job.imported"
+        <ruby-progress
+          [value]="job.estimatedTotal > 0 ? job.imported : null"
           [max]="job.estimatedTotal || 1"
           aria-label="Import progress"
-        ></progress>
+        />
         <p role="status">
           {{ count(job.imported) }}
           @if (job.estimatedTotal > 0) {
@@ -53,12 +55,16 @@
 <section class="section" aria-labelledby="sync-heading">
   <h2 id="sync-heading">Live sync</h2>
   @if (s.sync && s.sync.cursor > 0) {
-    <dl>
-      <dt>Mirrored up to</dt>
-      <dd>{{ time(s.sync.cursor) }}</dd>
-      <dt>Scrobbles</dt>
-      <dd>{{ count(s.sync.scrobbles) }}</dd>
-    </dl>
+    <ruby-description-list>
+      <div>
+        <dt>Mirrored up to</dt>
+        <dd>{{ time(s.sync.cursor) }}</dd>
+      </div>
+      <div>
+        <dt>Scrobbles</dt>
+        <dd>{{ count(s.sync.scrobbles) }}</dd>
+      </div>
+    </ruby-description-list>
   } @else {
     <p class="muted">Starts when the import is done.</p>
   }
@@ -69,7 +75,7 @@
   @if (!s.authorized) {
     <p>
       Apps can scrobble here once you
-      <a routerLink="/settings">connect Last.fm</a>, which proves this profile is yours.
+      <a rubyLink routerLink="/settings">connect Last.fm</a>, which proves this profile is yours.
     </p>
   } @else if (s.writes.forwarding) {
     <p>Saved here and sent on to Last.fm.</p>
@@ -77,14 +83,16 @@
     <p>Saved on this server only, because it has no Last.fm shared secret.</p>
   }
   @if (backlog().length > 0) {
-    <dl>
+    <ruby-description-list>
       @for (item of backlog(); track item.label) {
-        <dt>{{ item.label }}</dt>
-        <dd>{{ count(item.value) }}</dd>
+        <div>
+          <dt>{{ item.label }}</dt>
+          <dd>{{ count(item.value) }}</dd>
+        </div>
       }
-    </dl>
+    </ruby-description-list>
   }
   @if (s.writes.lastError; as error) {
-    <p class="small error">Last error: {{ error }}</p>
+    <ruby-alert status="danger">{{ error }}</ruby-alert>
   }
 </section>

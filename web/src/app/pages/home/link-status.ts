@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
+import { RubyProgress, RubyBadge, RubyDescriptionList } from '@reazndev/ruby-ui/display';
+import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
 import { LinkStatus } from '../../api/models';
 import { formatCount, formatTime } from '../../shared/format';
@@ -9,18 +11,21 @@ import { formatCount, formatTime } from '../../shared/format';
 @Component({
   selector: 'app-link-status',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RubyButton, RouterLink],
+  imports: [
+    RubyLink,
+    RubyDescriptionList,
+    RubyProgress,
+    RubyBadge,
+    RubyAlert,
+    RubyButton,
+    RouterLink,
+  ],
   templateUrl: './link-status.html',
   styles: `
     :host {
       display: flex;
       flex-direction: column;
       gap: var(--space-8);
-    }
-    progress {
-      width: 100%;
-      height: 6px;
-      accent-color: var(--text);
     }
   `,
 })

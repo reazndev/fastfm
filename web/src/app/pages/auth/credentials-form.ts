@@ -63,7 +63,7 @@ export interface Credentials {
         </label>
       }
       <app-error-notice [error]="error()" />
-      <button type="submit" rubyButton variant="primary" [disabled]="busy()">
+      <button type="submit" rubyButton variant="primary" [loading]="busy()">
         {{ submitLabel() }}
       </button>
     </form>

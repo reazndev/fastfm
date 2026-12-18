@@ -64,9 +64,17 @@ This file is the design record. User documentation is in `README.md` and `docs/`
 
 ## Update (2026-12-18)
 
-- Angular 22.3 uses the bundled Ruby UI package, Angular CDK and ng-primitives. The account
-  menu loads after login. Admin tables stack cells on small screens. The Speed pages, web
+- Angular 22.3 uses the bundled Ruby UI package, Angular CDK and ng-primitives. Navigation and
+  the account menu load after login. Ruby UI supplies progress, alerts, copy controls,
+  settings rows and badges. Admin tables stack cells on small screens. The Speed pages, web
   endpoints, timing client and internal key were removed. No benchmark runs on page visits.
+- Active members manage personal follows at `/profiles`. Admins also manage the shared list
+  at `/admin/profiles`. Migration 0017 stores both in `profile_follows` with a null account ID
+  for the shared list. Five attempts per rolling hour per non-admin are admitted on the writer
+  before lookup, including manual links using the shared pool. The server combines active
+  follows with active links and `LFM_FOLLOW` every
+  30 seconds. Only cutoff imports resume independently. A successful addition counts as one
+  read by the requester under the usual 30-day and own-profile rules.
 - Admin reads local play counts from `users` and reports the SQLite page size times the
   number of allocated pages outside the free list.
 - Migration 0011 stores daily totals per requesting account and Last.fm profile. API calls

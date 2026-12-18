@@ -6,8 +6,8 @@
       <h2 id="forward-heading">Send scrobbles on to Last.fm</h2>
       @if (s.authorized) {
         <p>
-          <span class="ok">Connected</span> as {{ s.username }}. Scrobbles and loves from your apps
-          go on to Last.fm.
+          <ruby-badge tone="success">Connected</ruby-badge> as {{ s.username }}. Scrobbles and loves
+          from your apps go on to Last.fm.
         </p>
       } @else {
         <p class="muted">
@@ -20,7 +20,7 @@
             type="button"
             rubyButton
             variant="primary"
-            [disabled]="busy() === 'connect'"
+            [loading]="busy() === 'connect'"
             (click)="connect()"
           >
             Connect Last.fm
@@ -37,7 +37,7 @@
         when the server has no shared secret.
       </p>
       @if (s.credentials.error; as problem) {
-        <p class="small error" role="alert">{{ problem }}</p>
+        <ruby-alert status="danger">{{ problem }}</ruby-alert>
       }
       @if (s.ownKey) {
         <div class="row">

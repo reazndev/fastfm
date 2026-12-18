@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
 import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 
 import { ErrorNotice } from '../../shared/error-notice';
@@ -15,7 +15,7 @@ export interface OwnKey {
 @Component({
   selector: 'app-own-key-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RubyButton, RubyFieldImports, FormsModule, ErrorNotice],
+  imports: [RubyLink, RubyButton, RubyFieldImports, FormsModule, ErrorNotice],
   template: `
     <form
       class="stack"
@@ -47,13 +47,13 @@ export interface OwnKey {
       </label>
       <p class="muted small">
         Create one at
-        <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener"
+        <a rubyLink href="https://www.last.fm/api/account/create" target="_blank" rel="noopener"
           >last.fm/api/account/create</a
         >.
       </p>
       <app-error-notice [error]="error()" />
       <div>
-        <button type="submit" rubyButton [disabled]="busy() || !apiKey() || !secret()">
+        <button type="submit" rubyButton [loading]="busy()" [disabled]="!apiKey() || !secret()">
           Save key
         </button>
       </div>

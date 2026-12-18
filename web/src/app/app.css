@@ -29,16 +29,7 @@
 
 .nav {
   display: flex;
-  gap: var(--space-3);
-}
-
-.nav a {
-  color: var(--muted);
-  text-decoration: none;
-}
-
-.nav a:hover {
-  color: var(--text);
+  gap: var(--space-1);
 }
 
 app-account-menu {
@@ -46,13 +37,8 @@ app-account-menu {
   min-width: 0;
 }
 
-:host:has(app-admin-page) {
+:host:has(app-admin-page, app-profiles-page) {
   max-width: 960px;
-}
-
-.nav a.current {
-  font-weight: 650;
-  color: var(--brand);
 }
 
 @media (max-width: 560px) {
@@ -66,9 +52,5 @@ app-account-menu {
     order: 1;
     width: 100%;
     justify-content: space-between;
-  }
-
-  .nav a {
-    padding-block: var(--space-2);
   }
 }

@@ -1,7 +1,7 @@
 //! Background jobs that run next to the API: import and live sync of the Last.fm users that
 //! accounts link (and of `LFM_FOLLOW`), and pre-warming their libraries once the import is done.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,7 +38,7 @@ impl Jobs {
         let Some(sync) = &app.sync else {
             return Ok(None);
         };
-        sync.start().await?;
+        sync.start_managed().await?;
         let watcher = Watcher {
             web: app.web.clone(),
             fixed: config.follow.clone(),
@@ -88,6 +88,8 @@ impl Watcher {
     }
 
     async fn round(&mut self) {
+        // A removal can race the preceding round between listing and following.
+        let running = self.warm.sync.followed();
         let linked = match self.web.linked_users().await {
             Ok(linked) => linked,
             Err(error) => {
@@ -101,6 +103,15 @@ impl Watcher {
             .chain(&linked)
             .map(|name| (fold(name), name.clone()))
             .collect();
+        let mut live = HashSet::new();
+        for (user, name) in running {
+            let key = fold(&name);
+            if wanted.contains_key(&key) {
+                live.insert(key);
+            } else {
+                self.warm.sync.unfollow(user).await;
+            }
+        }
         self.warming.retain(|key, task| {
             let keep = wanted.contains_key(key);
             if !keep {
@@ -109,13 +120,15 @@ impl Watcher {
             keep
         });
         for (key, name) in wanted {
-            if self.warming.contains_key(&key) {
+            if live.contains(&key) && self.warming.contains_key(&key) {
                 continue;
             }
             match self.warm.sync.follow(&name).await {
                 Ok(user) => {
                     let task = self.tasks.spawn(self.warm.clone().after_import(user));
-                    self.warming.insert(key, task);
+                    if let Some(previous) = self.warming.insert(key, task) {
+                        previous.abort();
+                    }
                 }
                 Err(error) => tracing::warn!(user = %name, %error, "cannot follow"),
             }

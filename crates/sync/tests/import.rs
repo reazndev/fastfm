@@ -195,3 +195,21 @@ async fn a_private_profile_is_retried_on_request_and_not_again_after_a_restart()
     again.shutdown().await;
     h.assert_mirrors(ALL).await;
 }
+
+#[tokio::test]
+async fn managed_start_waits_for_the_follow_list_before_resuming_full_imports() {
+    let h = Harness::new(5).await;
+    let user = h.store.ensure_user(USER).await.unwrap();
+    let cursor = r#"{"t0":1600000000,"cutoff":false,"total":0,"imported":0,"segments":[]}"#;
+    h.store
+        .create_job("import", Some(user), cursor, 0)
+        .await
+        .unwrap();
+    h.service.start_managed().await.unwrap();
+    assert_eq!(h.service.followed(), vec![]);
+    h.service.follow(USER).await.unwrap();
+    assert_eq!(h.service.followed(), [(user, USER.to_owned())]);
+    h.service.unfollow(user).await;
+    assert_eq!(h.service.followed(), vec![]);
+    h.service.shutdown().await;
+}

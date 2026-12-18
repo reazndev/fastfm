@@ -22,6 +22,20 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/settings/settings').then((m) => m.SettingsPage),
   },
   {
+    path: 'profiles',
+    title: 'Tracked profiles',
+    data: { instance: false },
+    canActivate: [activeGuard],
+    loadComponent: () => import('./pages/profiles/profiles').then((m) => m.ProfilesPage),
+  },
+  {
+    path: 'admin/profiles',
+    data: { instance: true },
+    title: 'Tracked profiles',
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/profiles/profiles').then((m) => m.ProfilesPage),
+  },
+  {
     path: 'admin',
     title: 'Admin',
     canActivate: [adminGuard],

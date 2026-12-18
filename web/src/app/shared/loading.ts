@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RubySpinner } from '@reazndev/ruby-ui/feedback';
 
 /** What a section shows while its data loads. */
 @Component({
   selector: 'app-loading',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<p class="muted" role="status">Loading…</p>`,
+  imports: [RubySpinner],
+  template: `<ruby-spinner label="Loading" />`,
 })
 export class Loading {}

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RubyIconButton } from '@reazndev/ruby-ui/actions';
+import { RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 
 import {
   rubyCheck,
@@ -20,7 +21,7 @@ export type AccountChange = { kind: AccountAction } | { kind: 'role'; role: Role
 @Component({
   selector: 'app-account-actions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RubyIconButton, ConfirmButton],
+  imports: [RubyTooltipTrigger, RubyIconButton, ConfirmButton],
   styles: `
     :host {
       display: block;
@@ -43,7 +44,7 @@ export type AccountChange = { kind: AccountAction } | { kind: 'role'; role: Role
             variant="ghost"
             size="sm"
             aria-label="Approve"
-            title="Approve"
+            rubyTooltip="Approve"
             [icon]="icons.approve"
             [disabled]="busy()"
             (click)="emit('approve')"
@@ -66,7 +67,7 @@ export type AccountChange = { kind: AccountAction } | { kind: 'role'; role: Role
             size="sm"
             [disabled]="busy()"
             [aria-label]="label"
-            [title]="label"
+            [rubyTooltip]="label"
             [icon]="a.role === 'admin' ? icons.demote : icons.promote"
             (click)="toggleRole()"
           ></button>
@@ -90,7 +91,7 @@ export type AccountChange = { kind: AccountAction } | { kind: 'role'; role: Role
             [disabled]="busy()"
             (click)="emit('enable')"
             aria-label="Enable"
-            title="Enable"
+            rubyTooltip="Enable"
             [icon]="icons.enable"
           ></button>
         }

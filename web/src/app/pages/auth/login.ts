@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { RubyLink } from '@reazndev/ruby-ui/actions';
 
 import { SessionService } from '../../api/session.service';
 import { homeFor, safeNext } from '../../guards';
@@ -8,7 +9,7 @@ import { Credentials, CredentialsForm } from './credentials-form';
 @Component({
   selector: 'app-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CredentialsForm, RouterLink],
+  imports: [RubyLink, CredentialsForm, RouterLink],
   template: `
     <div class="page">
       <h1>Log in</h1>
@@ -19,7 +20,8 @@ import { Credentials, CredentialsForm } from './credentials-form';
         (submitted)="login($event)"
       />
       <p class="muted">
-        New here? <a routerLink="/signup" [queryParams]="{ next: next() }">Create an account</a>
+        New here?
+        <a rubyLink routerLink="/signup" [queryParams]="{ next: next() }">Create an account</a>
       </p>
     </div>
   `,

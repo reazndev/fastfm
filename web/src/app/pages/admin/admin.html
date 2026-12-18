@@ -1,6 +1,9 @@
 <div class="page">
   <div class="stack">
-    <h1>Admin</h1>
+    <div class="row">
+      <h1 class="grow">Admin</h1>
+      <a rubyButton routerLink="/admin/profiles">Instance profiles</a>
+    </div>
     @if (pending() > 0) {
       <p>{{ pending() }} {{ pending() === 1 ? 'account is' : 'accounts are' }} waiting for you.</p>
     }
@@ -26,18 +29,22 @@
         >
           <ng-template rubyCell="username" let-user>
             <div class="identity">
-              <strong
-                >{{ user.username }}
-                @if (user.id === session.account()?.id) {
-                  (you)
+              <div class="row">
+                <strong
+                  >{{ user.username }}
+                  @if (user.id === session.account()?.id) {
+                    (you)
+                  }
+                </strong>
+                @if (user.role === 'admin') {
+                  <ruby-badge tone="accent">Admin</ruby-badge>
                 }
-              </strong>
-              @if (user.role === 'admin') {
-                <span class="muted small">Admin</span>
-              }
-              @if (user.status !== 'active') {
-                <span class="muted small">{{ status(user) }}</span>
-              }
+                @if (user.status !== 'active') {
+                  <ruby-badge [tone]="user.status === 'pending' ? 'warning' : 'neutral'">{{
+                    status(user)
+                  }}</ruby-badge>
+                }
+              </div>
               <span class="muted small">Joined {{ time(user.createdAt) }}</span>
             </div>
           </ng-template>
@@ -55,7 +62,7 @@
           </ng-template>
         </ruby-table>
       } @else {
-        <p class="muted">No accounts.</p>
+        <ruby-empty-state variant="row" text="No accounts." />
       }
     </section>
 
@@ -72,18 +79,26 @@
           look="panel"
           aria-labelledby="requests-heading"
         >
+          <ng-template rubyCell="profile" let-row>
+            <a rubyLink routerLink="/admin/profiles" [queryParams]="{ profile: row.profile }">{{
+              row.profile
+            }}</a>
+          </ng-template>
           <ng-template rubyCell="requests" let-row>{{ count(row.requests) }}</ng-template>
         </ruby-table>
         @if (report.nextOffset) {
           <app-error-notice [error]="profileError()" />
           <div>
-            <button type="button" rubyButton [disabled]="loadingMore()" (click)="showMore()">
-              {{ loadingMore() ? 'Loading…' : 'Show more' }}
+            <button type="button" rubyButton [loading]="loadingMore()" (click)="showMore()">
+              Show more
             </button>
           </div>
         }
       } @else {
-        <p class="muted">No one has requested another profile in the last 30 days.</p>
+        <ruby-empty-state
+          variant="row"
+          text="No one has requested another profile in the last 30 days."
+        />
       }
     </section>
   } @else if (accounts.error()) {
@@ -101,13 +116,14 @@
       <app-error-notice [error]="modeError()" />
     </section>
     <section class="section">
-      <h2>Last.fm keys</h2>
-      <ruby-checkbox [checked]="s.requireOwnKey" (checkedChange)="setRequireOwnKey($event)">
-        Require users to bring their own Last.fm API key
-      </ruby-checkbox>
-      <p class="muted small">
-        Users must save a key before linking a profile. Imports and sync then use their key.
-      </p>
+      <ruby-settings-section heading="Last.fm keys">
+        <ruby-settings-row
+          label="Require users to bring their own Last.fm API key"
+          description="Users must save a key before linking a profile. Imports and sync then use their key."
+        >
+          <ruby-switch [checked]="s.requireOwnKey" (checkedChange)="setRequireOwnKey($event)" />
+        </ruby-settings-row>
+      </ruby-settings-section>
       <p class="muted">
         {{ s.lastfmKeyPool.keys }} {{ s.lastfmKeyPool.keys === 1 ? 'key' : 'keys' }} for imports and
         sync.

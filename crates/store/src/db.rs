@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0014_track_blocks.sql"),
     include_str!("../../../migrations/0015_upstream_cache.sql"),
     include_str!("../../../migrations/0016_unused_counts.sql"),
+    include_str!("../../../migrations/0017_profile_follows.sql"),
 ];
 
 /// Prepared statements kept per connection. The store uses fewer than this.

@@ -6,6 +6,7 @@ pub(crate) mod app_auth;
 pub(crate) mod keys;
 pub(crate) mod lastfm;
 pub(crate) mod lastfm_auth;
+mod profiles;
 
 use axum::Router;
 use axum::middleware;
@@ -23,6 +24,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/logout", post(account::logout))
         .route("/me", get(account::me))
         .route("/admin/profile-requests", get(admin::profile_requests))
+        .route("/profiles", get(profiles::mine).post(profiles::track))
+        .route("/profiles/{id}", delete(profiles::untrack))
+        .route("/admin/profiles", get(profiles::list).post(profiles::add))
+        .route("/admin/profiles/{id}", delete(profiles::remove))
         .route("/admin/accounts", get(admin::list))
         .route("/admin/accounts/{id}/approve", post(admin::approve))
         .route("/admin/accounts/{id}/reject", post(admin::reject))

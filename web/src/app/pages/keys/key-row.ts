@@ -1,16 +1,16 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
-import { RubyButton } from '@reazndev/ruby-ui/actions';
+import { RubyButton, RubyCopyButton } from '@reazndev/ruby-ui/actions';
+import { RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 
 import { ApiKey } from '../../api/models';
 import { ConfirmButton } from '../../shared/confirm-button';
-import { CopyButton } from '../../shared/copy-button';
 import { formatTime } from '../../shared/format';
 
 /** One key: its label, the key and secret to copy, and revoke. */
 @Component({
   selector: 'app-key-row',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RubyButton, ConfirmButton, CopyButton],
+  imports: [RubyTooltipTrigger, RubyCopyButton, RubyButton, ConfirmButton],
   template: `
     @let key = apiKey();
     <article class="stack key" [attr.aria-label]="key.label">
@@ -28,18 +28,30 @@ import { formatTime } from '../../shared/format';
         {{ key.scope === 'read_write' ? 'Read and scrobble' : 'Read only' }} ·
         {{ key.lastUsed ? 'Last used ' + time(key.lastUsed) : 'Never used' }}
       </p>
-      <div class="row">
+      <div class="row credential">
         <span class="label small muted">Key</span>
         <span class="mono grow">{{ key.key }}</span>
-        <app-copy-button [value]="key.key" ariaLabel="Copy the key" />
+        <button
+          type="button"
+          rubyCopyButton
+          [value]="key.key"
+          aria-label="Copy the key"
+          rubyTooltip="Copy the key"
+        ></button>
       </div>
-      <div class="row">
+      <div class="row credential">
         <span class="label small muted">Secret</span>
         <span class="mono grow">{{ shown() ? key.secret : '••••••••••••••••' }}</span>
         <button type="button" rubyButton variant="ghost" size="sm" (click)="shown.set(!shown())">
           {{ shown() ? 'Hide' : 'Reveal' }}
         </button>
-        <app-copy-button [value]="key.secret" ariaLabel="Copy the secret" />
+        <button
+          type="button"
+          rubyCopyButton
+          [value]="key.secret"
+          aria-label="Copy the secret"
+          rubyTooltip="Copy the secret"
+        ></button>
       </div>
     </article>
   `,
@@ -48,6 +60,18 @@ import { formatTime } from '../../shared/format';
       gap: var(--space-1);
       padding-top: var(--space-4);
       border-top: 1px solid var(--line);
+    }
+    @media (max-width: 480px) {
+      .credential {
+        gap: var(--space-1);
+      }
+      .credential .mono {
+        order: 1;
+        flex-basis: 100%;
+      }
+      .credential .label {
+        margin-right: auto;
+      }
     }
     .label {
       width: 48px;

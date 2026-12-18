@@ -35,7 +35,6 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   account_pending: 'Your account is waiting for an admin to approve it.',
   account_disabled: 'Your account is disabled. Ask an admin to enable it.',
   not_logged_in: 'Your session ended. Log in again.',
-  rate_limited: 'Too many attempts. Wait a few minutes and try again.',
   csrf_header_missing: 'The request was blocked as a possible forgery. Reload the page.',
   signup_closed: 'Sign-up is closed on this server. Ask an admin to open it.',
   name_taken: 'That username is taken. Pick another one.',

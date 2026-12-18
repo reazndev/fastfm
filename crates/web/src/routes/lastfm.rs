@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use lfm_store::{Account, OutboxSummary};
 use lfm_sync::{ImportProgress, PRIVATE_MESSAGE};
 use lfm_upstream::{ApiKey, AppCredentials, Secret};
@@ -145,7 +146,7 @@ pub(crate) fn import_view(progress: ImportProgress, private: bool) -> ImportView
 /// `{"username": "…"}`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct LinkBody {
-    username: String,
+    pub(crate) username: String,
 }
 
 /// `PUT /lastfm`: links a Last.fm user and starts mirroring them; the import runs in the
@@ -154,16 +155,24 @@ pub(crate) async fn link(
     State(state): State<AppState>,
     Member(account): Member,
     Json(body): Json<LinkBody>,
-) -> Result<Json<LinkStatus>, WebError> {
+) -> Result<Response, WebError> {
     let name = lastfm_username(&body.username)?;
+    if account.role != lfm_store::Role::Admin
+        && state.config.key_pool_size > 0
+        && Linked::open(&state.vault, &account).own_app.is_none()
+        && !own_key_required(&state.store).await?
+        && let Some(response) = super::profiles::reserve_lookup(&state, account.id).await?
+    {
+        return Ok(response);
+    }
     let account = relink(&state, account, name).await?;
-    link_status(&state, &account).await.map(Json)
+    Ok(Json(link_status(&state, &account).await?).into_response())
 }
 
 /// The trimmed Last.fm username from a request body.
 pub(crate) fn lastfm_username(raw: &str) -> Result<&str, WebError> {
     let name = raw.trim();
-    if name.is_empty() || name.len() > 64 {
+    if !lfm_store::valid_profile_name(name) {
         return Err(WebError::invalid(
             "invalid_username",
             "Enter a Last.fm username.",
@@ -201,7 +210,6 @@ pub(crate) async fn relink(
         .as_deref()
         .is_some_and(|old| lfm_store::fold(old) == lfm_store::fold(&canonical));
     if !same {
-        stop_following(state, &account).await?;
         link::update(&state.store, &state.vault, &account, |l| {
             l.session_key = None;
         })
@@ -214,6 +222,7 @@ pub(crate) async fn relink(
                 lfm_store::StoreError::NameTaken => link::taken(),
                 other => other.into(),
             })?;
+        stop_following(state, &account).await?;
     }
     state
         .store
@@ -227,12 +236,12 @@ pub(crate) async fn unlink(
     State(state): State<AppState>,
     Member(account): Member,
 ) -> Result<StatusCode, WebError> {
-    stop_following(&state, &account).await?;
     link::update(&state.store, &state.vault, &account, |l| {
         l.session_key = None;
     })
     .await?;
     state.store.link_lastfm(account.id, None).await?;
+    stop_following(&state, &account).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -240,8 +249,8 @@ async fn stop_following(state: &AppState, account: &Account) -> Result<(), WebEr
     if let Some(name) = &account.lastfm_user
         && let Some(user) = state.store.user_by_name(name).await?
     {
-        state.sync.unfollow(user.id).await;
         state.sync.use_key(name, None);
+        link::stop_if_unused(state, user.id, name).await?;
     }
     Ok(())
 }

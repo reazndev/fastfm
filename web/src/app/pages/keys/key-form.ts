@@ -38,7 +38,13 @@ import { ErrorNotice } from '../../shared/error-notice';
         </div>
       </div>
       <app-error-notice [error]="error()" />
-      <button type="submit" rubyButton variant="primary" [disabled]="busy() || !label().trim()">
+      <button
+        type="submit"
+        rubyButton
+        variant="primary"
+        [loading]="busy()"
+        [disabled]="!label().trim()"
+      >
         Create key
       </button>
     </form>

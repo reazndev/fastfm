@@ -24,6 +24,14 @@ export interface AdminAccount extends Account {
   egressBytes: number;
 }
 
+export interface TrackedProfile {
+  id: number;
+  username: string;
+  scrobbles: number;
+  cursor: number;
+  import: ImportView | null;
+}
+
 export interface ProfileRequests {
   requester: string;
   profile: string;

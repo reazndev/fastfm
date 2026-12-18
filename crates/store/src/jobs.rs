@@ -56,6 +56,28 @@ pub struct JobUpdate {
 const COLUMNS: &str = "id, kind, user_id, cursor, status, error, created_at, updated_at";
 
 impl Store {
+    /// Latest job per requested profile, with one reader checkout for the whole page.
+    pub async fn latest_jobs(&self, users: Vec<UserId>, kind: &'static str) -> Result<Vec<Job>> {
+        self.read(move |conn| {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM jobs WHERE user_id = ?1 AND kind = ?2
+                               ORDER BY id DESC LIMIT 1"
+            );
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let mut jobs = Vec::with_capacity(users.len());
+            for user in users {
+                if let Some(job) = stmt
+                    .query_row(params![user, kind], job_from_row)
+                    .optional()?
+                {
+                    jobs.push(job);
+                }
+            }
+            Ok(jobs)
+        })
+        .await
+    }
+
     /// Creates a queued job.
     pub async fn create_job(
         &self,

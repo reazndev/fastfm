@@ -67,6 +67,24 @@ const USER_COLUMNS: &str = "id, name, realname, url, country, gender, age, subsc
      album_count, track_count, corrections, spotify_expiry";
 
 impl Store {
+    /// Profiles on a personal list, or the instance list when the owner is absent.
+    pub async fn tracked_profiles(
+        &self,
+        owner: Option<crate::AccountId>,
+    ) -> Result<Vec<MirroredUser>> {
+        self.read(move |conn| {
+            let sql = format!(
+                "SELECT {USER_COLUMNS} FROM users WHERE id IN
+                 (SELECT user_id FROM profile_follows WHERE account_id IS ?1)
+                 ORDER BY name_fold"
+            );
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let rows = stmt.query_map([owner], user_from_row)?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
     /// Returns the id of the user named `name` (case-insensitive), creating the user if needed.
     pub async fn ensure_user(&self, name: &str) -> Result<UserId> {
         // Forwarded writes also call this for existing users. Avoid a no-op update.

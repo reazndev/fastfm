@@ -37,6 +37,7 @@ pub struct SyncService {
 
 #[derive(Debug)]
 struct Follow {
+    name: String,
     stop: CancellationToken,
     task: JoinHandle<()>,
     signal: Arc<Signal>,
@@ -83,19 +84,29 @@ impl SyncService {
     /// Starts the period timer and resumes every unfinished import in the store. Users with an
     /// unfinished full import are followed; imports with a cutoff just run to their end.
     pub async fn start(&self) -> Result<()> {
+        self.resume_jobs(true).await
+    }
+
+    /// The server restores full imports from current links and follows. A removed
+    /// profile may still have an interrupted import, which must stay paused.
+    pub async fn start_managed(&self) -> Result<()> {
+        self.resume_jobs(false).await
+    }
+
+    async fn resume_jobs(&self, resume_full: bool) -> Result<()> {
         let ctx = self.ctx.clone();
         let shutdown = self.shutdown.clone();
         self.tracker
             .spawn(async move { tasks::advance_periods(&ctx, &shutdown).await });
         for job in self.ctx.store.unfinished_jobs().await? {
             if job.kind == IMPORT {
-                self.resume(job).await?;
+                self.resume(job, resume_full).await?;
             }
         }
         Ok(())
     }
 
-    async fn resume(&self, job: Job) -> Result<()> {
+    async fn resume(&self, job: Job, resume_full: bool) -> Result<()> {
         if ImportState::parse(&job)?.cutoff {
             let (ctx, stop) = (self.ctx.clone(), self.shutdown.clone());
             self.tracker.spawn(async move {
@@ -103,24 +114,35 @@ impl SyncService {
                     warn!(job = job.id.0, error = %err, "resumed import ended");
                 }
             });
-        } else if let Some(user) = job.user {
+        } else if resume_full && let Some(user) = job.user {
             let name = self.ctx.user_name(user).await?;
             self.follow(&name).await?;
         }
         Ok(())
     }
 
+    /// Resolve the public profile before committing a new follow.
+    pub async fn resolve_profile(&self, name: &str) -> Result<UserId> {
+        match self.ctx.store.user_by_name(name).await? {
+            Some(user) => Ok(user.id),
+            None => import::profile(&self.ctx, name).await,
+        }
+    }
+
     /// Follows a Last.fm user in the background: imports their history unless a full import
     /// already finished, then polls for new scrobbles and reconciles once per interval.
     /// Does nothing for a user that is already followed.
     pub async fn follow(&self, name: &str) -> Result<UserId> {
-        let user = match self.ctx.store.user_by_name(name).await? {
-            Some(user) => user.id,
-            None => import::profile(&self.ctx, name).await?,
-        };
+        let user = self.resolve_profile(name).await?;
+        self.follow_resolved(user, name);
+        Ok(user)
+    }
+
+    /// Start a resolved profile without another fallible lookup after saving it.
+    pub fn follow_resolved(&self, user: UserId, name: &str) {
         let mut followed = self.followed.lock().unwrap_or_else(PoisonError::into_inner);
         if followed.get(&user).is_some_and(|f| !f.task.is_finished()) {
-            return Ok(user);
+            return;
         }
         let stop = self.shutdown.child_token();
         let signal = Arc::new(Signal::default());
@@ -128,9 +150,28 @@ impl SyncService {
         let task = self
             .tracker
             .spawn(async move { tasks::follow(&ctx, user, &wake, &token).await });
-        followed.insert(user, Follow { stop, task, signal });
+        followed.insert(
+            user,
+            Follow {
+                name: name.to_owned(),
+                stop,
+                task,
+                signal,
+            },
+        );
         info!(user = user.0, "following");
-        Ok(user)
+    }
+
+    /// Snapshot running polls before reading the server's current follow list.
+    #[must_use]
+    pub fn followed(&self) -> Vec<(UserId, String)> {
+        self.followed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(_, task)| !task.task.is_finished())
+            .map(|(id, task)| (*id, task.name.clone()))
+            .collect()
     }
 
     /// Asks for an early poll of a followed user whose last poll is older than
@@ -199,6 +240,18 @@ impl SyncService {
         let (ctx, stop, name) = (self.ctx.clone(), self.shutdown.clone(), name.to_owned());
         self.tracker
             .spawn(async move { import::start(&ctx, &name, Some(until), &stop).await })
+    }
+
+    /// Import progress for a page of profiles, excluding users still waiting for a job.
+    pub async fn progress_for(
+        &self,
+        users: Vec<UserId>,
+    ) -> Result<HashMap<UserId, ImportProgress>> {
+        let jobs = self.ctx.store.latest_jobs(users, IMPORT).await?;
+        jobs.iter()
+            .filter_map(|job| Some((job.user?, job)))
+            .map(|(user, job)| Ok((user, ImportProgress::from_job(job)?)))
+            .collect()
     }
 
     /// Where the user's newest import stands.

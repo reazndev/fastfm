@@ -1,14 +1,10 @@
 :root {
   color-scheme: light dark;
   --bg: var(--page);
-  --surface: var(--l-1-bg);
   --text: var(--fg);
   --muted: var(--fg-3);
   --line: var(--gray-300);
   --brand: var(--accent-fg);
-  --danger: var(--accent-fg);
-  --ok: light-dark(#157f3c, #4ade80);
-  --radius: 8px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -95,30 +91,7 @@ a {
   overflow-wrap: anywhere;
 }
 
-.ok {
-  color: var(--ok);
-}
-
-.error {
-  color: var(--danger);
-}
-
 .grow {
   flex: 1;
   min-width: 0;
-}
-
-dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-}
-
-dt {
-  color: var(--muted);
-}
-
-dd {
-  margin: 0;
 }

@@ -27,6 +27,7 @@ pub struct WebConfig {
     pub(crate) setup_token: Option<String>,
     pub(crate) public_url: Option<String>,
     pub(crate) lastfm_app: Option<AppCredentials>,
+    pub(crate) fixed: Vec<String>,
     pub(crate) key_pool_size: usize,
 }
 
@@ -42,6 +43,7 @@ impl WebConfig {
             setup_token: None,
             public_url: None,
             lastfm_app: None,
+            fixed: Vec::new(),
             key_pool_size: 0,
         }
     }
@@ -101,6 +103,12 @@ impl WebConfig {
             lastfm_app: Some(lastfm_app),
             ..self
         }
+    }
+
+    /// Profiles the operator keeps synced independently of the web UI.
+    #[must_use]
+    pub fn fixed_profiles(self, fixed: Vec<String>) -> Self {
+        Self { fixed, ..self }
     }
 
     /// How many keys the instance's Last.fm key pool holds, shown to admins.
