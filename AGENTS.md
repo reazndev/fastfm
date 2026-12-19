@@ -5,7 +5,9 @@ architecture, the schema, and the milestones.
 
 ## Before every commit
 
-Run `scripts/check.sh`. It runs the file-size check, `cargo fmt`, `clippy` with warnings as
+Run `bun run --cwd web lint:fast` after web edits. Before committing or handing off changes,
+run `bun run --cwd web check:commit`. It runs strict Bun review and `scripts/check.sh`,
+including the file-size check, `cargo fmt`, `clippy` with warnings as
 errors, the tests, and the web checks. A commit that fails it does not go in.
 
 Never silence a check to get past it. `#[allow(...)]` needs a `reason = "..."` and is a last
@@ -54,7 +56,7 @@ If a limit blocks you, split the code.
 
 - Angular with standalone components, signals, and `OnPush` change detection. TypeScript in
   strict mode. No `any`.
-- When the Angular app is created in `web/`, add ESLint (`angular-eslint`) with `max-lines` 300,
+- Use Bun lint and the Angular compiler in `web/` with `max-lines` 300,
   `max-lines-per-function` 60, `complexity` 10, and `no-explicit-any`, plus Prettier at 100
   columns. Add `lint`, `format:check`, `test`, and `build` scripts, which `scripts/check.sh`
   calls.
@@ -81,3 +83,25 @@ If a limit blocks you, split the code.
 Responses must match Last.fm in field names, order, types, error codes, and HTTP status. When
 Last.fm's behaviour looks wrong, copy it and note it in a comment. Extensions are new parameters
 or new endpoints only. They never change what an existing Last.fm request returns.
+
+## JavaScript tooling
+
+Run these commands in `web`. Use Bun 1.5.0 and install with `bun install --frozen-lockfile`.
+Run `bun run lint` before handing off changes. Use `bun run lint:review` for the full type-aware policy.
+Run `bun run lint:booleans` separately to flag consecutive boolean arguments.
+For a single file, use `bun lint --no-script --type-aware --config=bun-lint-review.json path/to/file.ts`. Check each promise rejection and narrow unknown values
+before use. Avoid casts or `void` just to silence a diagnostic.
+
+## JavaScript and TypeScript dependencies
+
+Before adding a package, check existing code, direct dependencies and native APIs.
+Use the shared stack guide when available at
+`~/Projects/bootstrap/docs/default-stack.md`. Follow this project's decisions first.
+If existing options fall short, you may add a suitable package with Bun, including overnight.
+Check compatibility, license, maintenance and security. Respect required reviews and install
+script approvals. Verify the change and report why the dependency was needed.
+
+## Before pushing
+
+Run `bun run --cwd web check:push` for the commit checks, Knip and the production build.
+Run `bun run --cwd web knip:full` for Knip alone. Every finding fails the check.

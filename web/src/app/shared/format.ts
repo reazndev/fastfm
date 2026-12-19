@@ -20,7 +20,9 @@ const gigabytes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 })
 
 /** Decimal GB, with a lower bound for a new instance. */
 export function formatStorage(bytes: number): string {
-  if (bytes > 0 && bytes < 1_000_000) return '<0.001 GB';
+  if (bytes > 0 && bytes < 1_000_000) {
+    return '<0.001 GB';
+  }
   return gigabytes.format(bytes / 1_000_000_000) + ' GB';
 }
 
@@ -28,8 +30,14 @@ const traffic = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 /** Decimal payload sizes, including small requests. */
 export function formatBytes(bytes: number): string {
-  if (bytes < 1000) return numbers.format(bytes) + ' B';
-  if (bytes < 1_000_000) return traffic.format(bytes / 1000) + ' kB';
-  if (bytes < 1_000_000_000) return traffic.format(bytes / 1_000_000) + ' MB';
+  if (bytes < 1000) {
+    return numbers.format(bytes) + ' B';
+  }
+  if (bytes < 1_000_000) {
+    return traffic.format(bytes / 1000) + ' kB';
+  }
+  if (bytes < 1_000_000_000) {
+    return traffic.format(bytes / 1_000_000) + ' MB';
+  }
   return traffic.format(bytes / 1_000_000_000) + ' GB';
 }

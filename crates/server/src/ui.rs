@@ -20,7 +20,7 @@ struct Assets;
 const RESERVED: [&str; 4] = ["/2.0", "/app/api", "/api/", "/healthz"];
 
 const NOT_BUILT: &str = "<!doctype html><meta charset=\"utf-8\"><title>lfm-mirror</title>\
-<p>The web UI is not built into this server. Run <code>npm run build</code> in <code>web/</code> \
+<p>The web UI is not built into this server. Run <code>bun run build</code> in <code>web/</code> \
 and build the server again. The API at <code>/2.0/</code> works without it.</p>\n";
 
 /// Hashed build output never changes under its name.

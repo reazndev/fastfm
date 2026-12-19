@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { ProfileForm } from '../../shared/profile-form';
+
+import { ProfileForm } from '@shared/profile-form';
 
 /** The Last.fm username to mirror, with the one action that starts it all. */
 @Component({

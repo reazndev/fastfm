@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 
-import { ErrorNotice } from '../../shared/error-notice';
+import { ErrorNotice } from '@shared/error-notice';
 
 /** A username and a password, and the setup token when the form asked for one. */
 export interface Credentials {

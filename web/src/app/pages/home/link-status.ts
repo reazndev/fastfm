@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { type LinkStatus } from '@api/models';
 import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
-import { RubyProgress, RubyBadge, RubyDescriptionList } from '@reazndev/ruby-ui/display';
+import { RubyBadge, RubyDescriptionList, RubyProgress } from '@reazndev/ruby-ui/display';
 import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
-import { LinkStatus } from '../../api/models';
-import { formatCount, formatTime } from '../../shared/format';
+import { formatCount, formatTime } from '@shared/format';
 
 /** Import progress, live sync and write forwarding for the linked Last.fm user. */
 @Component({

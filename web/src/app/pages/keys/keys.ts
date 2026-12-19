@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
+import { KeysService } from '@api/keys.service';
+import { type ApiKey, type KeyScope } from '@api/models';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 import { RubyEmptyState } from '@reazndev/ruby-ui/feedback';
 
-import { KeysService } from '../../api/keys.service';
-import { ApiKey, KeyScope } from '../../api/models';
-import { ErrorNotice } from '../../shared/error-notice';
-import { Loading } from '../../shared/loading';
+import { ErrorNotice } from '@shared/error-notice';
+import { Loading } from '@shared/loading';
+
 import { KeyForm } from './key-form';
 import { KeyRow } from './key-row';
 

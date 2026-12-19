@@ -1,0 +1,11 @@
+{
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "no-restricted-syntax": [
+      "warn",
+      "CallExpression > Literal.arguments[raw=/^(true|false)$/] ~ Literal.arguments[raw=/^(true|false)$/]"
+    ]
+  }
+}

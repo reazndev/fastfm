@@ -16,7 +16,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: test ! -f web/package.json || npm --prefix web ci
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: test ! -f web/package.json || (cd web && sha256sum -c vendor/SHA256SUMS)
+      - run: test ! -f web/package.json || bun install --cwd web --frozen-lockfile
       - name: Check FastFM and replay Last.fm fixtures
         run: scripts/check.sh
       - name: Last.fm compatibility report

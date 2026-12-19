@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { type ApiKey } from '@api/models';
 import { RubyButton, RubyCopyButton } from '@reazndev/ruby-ui/actions';
 import { RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 
-import { ApiKey } from '../../api/models';
-import { ConfirmButton } from '../../shared/confirm-button';
-import { formatTime } from '../../shared/format';
+import { ConfirmButton } from '@shared/confirm-button';
+import { formatTime } from '@shared/format';
 
 /** One key: its label, the key and secret to copy, and revoke. */
 @Component({

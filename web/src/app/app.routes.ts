@@ -1,4 +1,4 @@
-import { Routes } from '@angular/router';
+import { type Routes } from '@angular/router';
 
 import { activeGuard, adminGuard, loggedOutGuard, pendingGuard } from './guards';
 

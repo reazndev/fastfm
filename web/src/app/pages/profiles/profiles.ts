@@ -9,19 +9,19 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { type TrackedProfile } from '@api/models';
+import { ProfilesService } from '@api/profiles.service';
 import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
-import { RubyColumn, RubyTableImports } from '@reazndev/ruby-ui/data';
+import { type RubyColumn, RubyTableImports } from '@reazndev/ruby-ui/data';
 import { RubyBadge, RubyProgress } from '@reazndev/ruby-ui/display';
 import { RubyEmptyState } from '@reazndev/ruby-ui/feedback';
 import { rubyUserMinus } from '@reazndev/ruby-ui/icons';
 
-import { ProfilesService } from '../../api/profiles.service';
-import { TrackedProfile } from '../../api/models';
-import { ConfirmButton } from '../../shared/confirm-button';
-import { ErrorNotice } from '../../shared/error-notice';
-import { formatCount, formatTime } from '../../shared/format';
-import { Loading } from '../../shared/loading';
-import { ProfileForm } from '../../shared/profile-form';
+import { ConfirmButton } from '@shared/confirm-button';
+import { ErrorNotice } from '@shared/error-notice';
+import { formatCount, formatTime } from '@shared/format';
+import { Loading } from '@shared/loading';
+import { ProfileForm } from '@shared/profile-form';
 
 @Component({
   selector: 'app-profiles-page',
@@ -73,7 +73,7 @@ export class ProfilesPage {
   protected readonly remove = rubyUserMinus;
   protected readonly count = formatCount;
   protected readonly time = formatTime;
-  protected readonly columns: RubyColumn<TrackedProfile>[] = [
+  protected readonly columns: Array<RubyColumn<TrackedProfile>> = [
     { key: 'username', label: 'Last.fm profile' },
     { key: 'import', label: 'Status' },
     { key: 'scrobbles', label: 'Scrobbles', numeric: true },
@@ -83,9 +83,13 @@ export class ProfilesPage {
 
   constructor() {
     effect((onCleanup) => {
-      if (!this.profiles.hasValue() || this.profiles.isLoading() || this.working() !== null) return;
+      if (!this.profiles.hasValue() || this.profiles.isLoading() || this.working() !== null) {
+        return;
+      }
       const rows = this.profiles.value();
-      if (!rows.length) return;
+      if (rows.length === 0) {
+        return;
+      }
       const importing = rows.some(
         (row) => !row.import || ['queued', 'running'].includes(row.import.status),
       );
@@ -95,7 +99,9 @@ export class ProfilesPage {
   }
 
   protected async change(target: number | string): Promise<void> {
-    if (this.working() !== null) return;
+    if (this.working() !== null) {
+      return;
+    }
     this.working.set(typeof target === 'string' ? 'add' : target);
     this.error.set(null);
     try {

@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 
-import { AccountMenu } from './shared/account-menu';
 import { SessionService } from './api/session.service';
+import { AccountMenu } from './shared/account-menu';
 
 /** The top bar and the current page. */
 @Component({

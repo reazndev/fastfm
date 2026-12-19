@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, UrlTree } from '@angular/router';
+import { type CanActivateFn, Router, UrlTree } from '@angular/router';
 
-import { Account } from './api/models';
+import { type Account } from './api/models';
 import { SessionService } from './api/session.service';
 
 /** Where an account belongs after logging in. */
@@ -11,15 +11,11 @@ export function homeFor(account: Account): string {
 
 /** A return path from the query, kept only when it stays on this site. */
 export function safeNext(next: string | null | undefined): string | null {
-  return next?.startsWith('/') && !next.startsWith('//') ? next : null;
+  return next?.startsWith('/') === true && !next.startsWith('//') ? next : null;
 }
 
-async function current(session: SessionService): Promise<Account | null> {
-  try {
-    return await session.load();
-  } catch {
-    return null;
-  }
+function current(session: SessionService): Promise<Account | null> {
+  return session.load().catch(() => null);
 }
 
 /** Login and sign-up: only when logged out. */

@@ -1,10 +1,9 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { type Account } from '@api/models';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 import { rubyChevronDown } from '@reazndev/ruby-ui/icons';
 import { RubyMenuImports } from '@reazndev/ruby-ui/overlays';
-
-import { Account } from '../api/models';
 
 @Component({
   selector: 'app-account-menu',

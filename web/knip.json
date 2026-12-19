@@ -1,0 +1,5 @@
+{
+  "ignore": [
+    "tools/bun-angular/vendor/rules.mjs"
+  ]
+}

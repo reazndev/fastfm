@@ -8,15 +8,16 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { LastfmService } from '@api/lastfm.service';
+import { type LinkStatus } from '@api/models';
+import { type OwnKey, OwnKeyForm } from '@app/pages/settings/own-key-form';
 import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
 import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
-import { LastfmService } from '../../api/lastfm.service';
-import { LinkStatus } from '../../api/models';
-import { ErrorNotice } from '../../shared/error-notice';
-import { apiBaseUrl } from '../../shared/format';
-import { Loading } from '../../shared/loading';
-import { OwnKey, OwnKeyForm } from '../settings/own-key-form';
+import { ErrorNotice } from '@shared/error-notice';
+import { apiBaseUrl } from '@shared/format';
+import { Loading } from '@shared/loading';
+
 import { ClientSetup } from './client-setup';
 import { LinkForm } from './link-form';
 import { LinkStatusView } from './link-status';
@@ -28,7 +29,7 @@ const POLLS_AFTER_RETRY = 5;
 
 /** Whether the import has not finished yet, so the numbers are still moving. */
 export function importing(status: LinkStatus): boolean {
-  if (!status.username) {
+  if (status.username === null || status.username === '') {
     return false;
   }
   const job = status.import?.status;
@@ -37,7 +38,11 @@ export function importing(status: LinkStatus): boolean {
 
 /** Whether an unlinked account must save its own Last.fm key before linking. */
 export function needsOwnKey(status: LinkStatus): boolean {
-  return !status.username && status.credentials.ownKeyRequired && !status.ownKey;
+  return (
+    (status.username === null || status.username === '') &&
+    status.credentials.ownKeyRequired &&
+    !status.ownKey
+  );
 }
 
 @Component({

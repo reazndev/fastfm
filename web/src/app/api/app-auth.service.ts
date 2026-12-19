@@ -1,7 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 
 import { ApiClient } from './api-client';
-import { AuthRequest } from './models';
+import { type AuthRequest } from './models';
 
 /** The approval step of the emulated Last.fm auth flow (`auth.getToken`, then this page). */
 @Injectable({ providedIn: 'root' })

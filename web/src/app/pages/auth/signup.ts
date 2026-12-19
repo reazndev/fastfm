@@ -8,14 +8,14 @@ import {
   signal,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { ApiError } from '@api/api-error';
+import { type SignupInfo } from '@api/models';
+import { SessionService } from '@api/session.service';
+import { homeFor, safeNext } from '@app/guards';
 import { RubyLink } from '@reazndev/ruby-ui/actions';
 import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
-import { ApiError } from '../../api/api-error';
-import { SignupInfo } from '../../api/models';
-import { SessionService } from '../../api/session.service';
-import { homeFor, safeNext } from '../../guards';
-import { Credentials, CredentialsForm } from './credentials-form';
+import { type Credentials, CredentialsForm } from './credentials-form';
 
 /** The line under the heading that says what happens to a new account. */
 export function signupHint(info: SignupInfo): string | null {

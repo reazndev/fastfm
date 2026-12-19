@@ -1,7 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 
 import { ApiClient } from './api-client';
-import { TrackedProfile } from './models';
+import { type TrackedProfile } from './models';
 
 function path(instance: boolean): string {
   return instance ? '/admin/profiles' : '/profiles';
@@ -21,6 +21,6 @@ export class ProfilesService {
   }
 
   stopTracking(instance: boolean, id: number): Promise<void> {
-    return this.api.delete(path(instance) + '/' + id);
+    return this.api.delete(`${path(instance)}/${id}`);
   }
 }
