@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { SessionService } from '@api/session.service';
+import { homeFor, safeNext } from '@app/guards';
 import { RubyLink } from '@reazndev/ruby-ui/actions';
 
-import { SessionService } from '../../api/session.service';
-import { homeFor, safeNext } from '../../guards';
-import { Credentials, CredentialsForm } from './credentials-form';
+import { type Credentials, CredentialsForm } from './credentials-form';
 
 @Component({
   selector: 'app-login-page',

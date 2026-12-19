@@ -7,14 +7,14 @@ import {
   resource,
   signal,
 } from '@angular/core';
+import { ApiError } from '@api/api-error';
+import { AppAuthService } from '@api/app-auth.service';
+import { SessionService } from '@api/session.service';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 import { RubyDescriptionList } from '@reazndev/ruby-ui/display';
 
-import { AppAuthService } from '../../api/app-auth.service';
-import { ApiError } from '../../api/api-error';
-import { SessionService } from '../../api/session.service';
-import { ErrorNotice } from '../../shared/error-notice';
-import { Loading } from '../../shared/loading';
+import { ErrorNotice } from '@shared/error-notice';
+import { Loading } from '@shared/loading';
 
 /** The approval page Last.fm clients open after `auth.getToken`, via `/api/auth/`. */
 @Component({
@@ -31,7 +31,7 @@ export class AuthorizePage {
   protected readonly request = resource({
     params: () => this.token() ?? '',
     loader: ({ params }) =>
-      params ? this.service.request(params) : Promise.reject(missingToken()),
+      params !== '' ? this.service.request(params) : Promise.reject(missingToken()),
   });
   protected readonly approving = signal(false);
   protected readonly approveError = signal<unknown>(null);
@@ -41,7 +41,7 @@ export class AuthorizePage {
 
   protected async approve(): Promise<void> {
     const token = this.token();
-    if (!token) {
+    if (token === undefined || token === '') {
       return;
     }
     this.approving.set(true);

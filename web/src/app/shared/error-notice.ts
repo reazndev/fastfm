@@ -1,9 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { toApiError } from '@api/api-error';
 import { RubyLink } from '@reazndev/ruby-ui/actions';
 import { RubyAlert } from '@reazndev/ruby-ui/feedback';
-
-import { toApiError } from '../api/api-error';
 
 /** Shows a failed call's message, with a way back in when the session ended. */
 @Component({

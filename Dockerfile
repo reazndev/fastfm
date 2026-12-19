@@ -1,11 +1,12 @@
 # The web UI, which the server embeds at compile time.
 FROM node:24-bookworm-slim AS web
+COPY --from=oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src/web
-COPY web/package.json web/package-lock.json ./
+COPY web/package.json web/bun.lock ./
 COPY web/vendor/ vendor/
-RUN npm ci --no-audit --no-fund
+RUN sha256sum -c vendor/SHA256SUMS && bun install --frozen-lockfile
 COPY web/ ./
-RUN npm run build
+RUN bun run build
 
 # The server binary.
 FROM rust:1-bookworm AS server

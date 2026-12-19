@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject, input, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ApiError } from '@api/api-error';
+import { LastfmService } from '@api/lastfm.service';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 
-import { ApiError } from '../api/api-error';
-import { LastfmService } from '../api/lastfm.service';
-import { ErrorNotice } from '../shared/error-notice';
-import { Loading } from '../shared/loading';
+import { ErrorNotice } from '@shared/error-notice';
+import { Loading } from '@shared/loading';
 
 /**
  * Where last.fm sends the browser back with `?state=…&token=…` after the user approved this
@@ -46,7 +46,7 @@ export class LastfmCallbackPage {
   protected readonly result = resource({
     params: () => ({ state: this.state() ?? '', token: this.token() ?? '' }),
     loader: ({ params }) =>
-      params.token
+      params.token !== ''
         ? this.lastfm.finishAuth(params.state, params.token)
         : Promise.reject(new ApiError('token_not_found', 'Last.fm sent no token.', 400)),
   });

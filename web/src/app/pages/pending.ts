@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { SessionService } from '@api/session.service';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 
-import { SessionService } from '../api/session.service';
-import { ErrorNotice } from '../shared/error-notice';
+import { ErrorNotice } from '@shared/error-notice';
 
 /** How often to ask whether an admin approved the account, in milliseconds. */
 const CHECK_EVERY = 15_000;

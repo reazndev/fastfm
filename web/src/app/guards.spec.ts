@@ -1,14 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import {
-  ActivatedRouteSnapshot,
-  RouterStateSnapshot,
-  UrlTree,
-  provideRouter,
-} from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 
-import { Account } from './api/models';
+import { type Account } from './api/models';
 import { activeGuard, adminGuard, homeFor, safeNext } from './guards';
 
 const account: Account = {
@@ -25,10 +20,9 @@ async function run(guard: typeof activeGuard, url: string, me: Account | null): 
   TestBed.configureTestingModule({
     providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
   });
-  const state = { url } as RouterStateSnapshot;
-  const result = TestBed.runInInjectionContext(() =>
-    guard({} as ActivatedRouteSnapshot, state),
-  ) as Promise<boolean | UrlTree>;
+  const state = TestBed.inject(Router).routerState.snapshot;
+  state.url = url;
+  const result = TestBed.runInInjectionContext(() => guard(state.root, state));
   const request = TestBed.inject(HttpTestingController).expectOne('/app/api/me');
   if (me) {
     request.flush({ account: me });

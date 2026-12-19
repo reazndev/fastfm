@@ -1,8 +1,8 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { ApiClient } from './api-client';
 import { ApiError } from './api-error';
-import { Account, SignupInfo } from './models';
+import { type Account, type SignupInfo } from './models';
 
 interface AccountBody {
   account: Account;
@@ -44,7 +44,10 @@ export class SessionService {
 
   /** `setupToken` is needed only for the first account, when the server sets one. */
   async signup(username: string, password: string, setupToken?: string): Promise<Account> {
-    const body = setupToken ? { username, password, setupToken } : { username, password };
+    const body =
+      setupToken !== undefined && setupToken !== ''
+        ? { username, password, setupToken }
+        : { username, password };
     return this.start(this.api.post<AccountBody>('/signup', body));
   }
 

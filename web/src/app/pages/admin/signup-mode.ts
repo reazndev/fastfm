@@ -1,9 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-
+import { type SignupMode } from '@api/models';
 import { RubyRadioGroupImports } from '@reazndev/ruby-ui/choice';
-import { SignupMode } from '../../api/models';
 
-const MODES: { mode: SignupMode; label: string; hint: string }[] = [
+const MODES: Array<{ mode: SignupMode; label: string; hint: string }> = [
   { mode: 'approval', label: 'Approval', hint: 'You approve each new account.' },
   { mode: 'open', label: 'Open', hint: 'Anyone can sign up and use the server at once.' },
   { mode: 'closed', label: 'Closed', hint: 'Nobody new can sign up.' },

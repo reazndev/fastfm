@@ -1,15 +1,16 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { LastfmService } from '@api/lastfm.service';
+import { SessionService } from '@api/session.service';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 import { RubyBadge } from '@reazndev/ruby-ui/display';
 import { RubyAlert } from '@reazndev/ruby-ui/feedback';
 
-import { LastfmService } from '../../api/lastfm.service';
-import { SessionService } from '../../api/session.service';
-import { ConfirmButton } from '../../shared/confirm-button';
-import { ErrorNotice } from '../../shared/error-notice';
-import { Loading } from '../../shared/loading';
-import { OwnKey, OwnKeyForm } from './own-key-form';
+import { ConfirmButton } from '@shared/confirm-button';
+import { ErrorNotice } from '@shared/error-notice';
+import { Loading } from '@shared/loading';
+
+import { type OwnKey, OwnKeyForm } from './own-key-form';
 
 /** Names the action in flight, so only its button shows busy. */
 type Busy = 'connect' | 'key' | 'unlink' | null;

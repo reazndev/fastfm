@@ -1,0 +1,22 @@
+{
+  "version": "22.6.0",
+  "eslint-plugin-template": "sha512-e3ueYzr1ARovQtoBaiAeYtLR3MLIeJNKA46LBwKbRhVl1S8L1FiwYsWJvx0lRvcgdFWFt+WrSXeTxuc0ITW9eA==",
+  "template-parser": "sha512-QmrW5T9Sb8ve2cgEGtkhDujp7ENRnXkqT+nCxLK0rZkbPXET+i1svLxuc4tzyVJpceYo772EzMyQuJbNqiH/cA==",
+  "rules": [
+    "banana-in-box",
+    "eqeqeq",
+    "no-negated-async",
+    "prefer-control-flow",
+    "alt-text",
+    "click-events-have-key-events",
+    "elements-content",
+    "interactive-supports-focus",
+    "label-has-associated-control",
+    "mouse-events-have-key-events",
+    "no-autofocus",
+    "no-distracting-elements",
+    "role-has-required-aria",
+    "table-scope",
+    "valid-aria"
+  ]
+}

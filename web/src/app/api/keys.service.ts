@@ -1,7 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 
 import { ApiClient } from './api-client';
-import { ApiKey, KeyScope } from './models';
+import { type ApiKey, type KeyScope } from './models';
 
 /** The account's API keys for the Last.fm-compatible API. */
 @Injectable({ providedIn: 'root' })

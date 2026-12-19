@@ -1,18 +1,18 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { type AccountAction } from '@api/admin.service';
+import { type Account, type Role } from '@api/models';
 import { RubyIconButton } from '@reazndev/ruby-ui/actions';
+import {
+  rubyBan,
+  rubyCheck,
+  rubyShieldMinus,
+  rubyShieldPlus,
+  rubyUserCheck,
+  rubyX,
+} from '@reazndev/ruby-ui/icons';
 import { RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 
-import {
-  rubyCheck,
-  rubyX,
-  rubyShieldPlus,
-  rubyShieldMinus,
-  rubyBan,
-  rubyUserCheck,
-} from '@reazndev/ruby-ui/icons';
-import { AccountAction } from '../../api/admin.service';
-import { Account, Role } from '../../api/models';
-import { ConfirmButton } from '../../shared/confirm-button';
+import { ConfirmButton } from '@shared/confirm-button';
 
 /** What an admin asked to do to an account. */
 export type AccountChange = { kind: AccountAction } | { kind: 'role'; role: Role };

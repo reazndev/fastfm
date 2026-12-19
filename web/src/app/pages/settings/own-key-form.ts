@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
 import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 
-import { ErrorNotice } from '../../shared/error-notice';
+import { ErrorNotice } from '@shared/error-notice';
 
 /** A Last.fm application's key and shared secret. */
 export interface OwnKey {

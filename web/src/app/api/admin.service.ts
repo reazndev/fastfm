@@ -1,7 +1,13 @@
-import { Injectable, inject } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 
 import { ApiClient } from './api-client';
-import { AdminReport, InstanceSettings, ProfilePage, Role, SignupMode } from './models';
+import {
+  type AdminReport,
+  type InstanceSettings,
+  type ProfilePage,
+  type Role,
+  type SignupMode,
+} from './models';
 
 /** What an admin can do to an account with a plain `POST`. */
 export type AccountAction = 'approve' | 'reject' | 'disable' | 'enable';

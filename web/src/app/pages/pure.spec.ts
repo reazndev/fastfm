@@ -1,4 +1,5 @@
-import { Account, LinkStatus } from '../api/models';
+import { type Account, type LinkStatus } from '@api/models';
+
 import { byPendingFirst } from './admin/admin';
 import { signupHint } from './auth/signup';
 import { importing, needsOwnKey } from './home/home';

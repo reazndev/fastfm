@@ -17,6 +17,7 @@ describe('ConfirmButton', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('emits only after the second click', async () => {
+    expect.hasAssertions();
     TestBed.inject(RubyMotion).setSpeed(0);
     const fixture = TestBed.createComponent(ConfirmButton);
     fixture.componentRef.setInput('label', 'Revoke');
@@ -25,7 +26,10 @@ describe('ConfirmButton', () => {
     let confirmed = 0;
     fixture.componentInstance.confirmed.subscribe(() => confirmed++);
     await fixture.whenStable();
-    const element = fixture.nativeElement as HTMLElement;
+    const element: unknown = fixture.nativeElement;
+    if (!(element instanceof HTMLElement)) {
+      throw new Error('Expected a button host element');
+    }
     element.querySelector('button')?.click();
     await fixture.whenStable();
     expect(confirmed).toBe(0);

@@ -7,32 +7,35 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { type AccountAction, AdminService } from '@api/admin.service';
+import {
+  type Account,
+  type AdminAccount,
+  type InstanceSettings,
+  type ProfileRequests,
+  type SignupMode,
+} from '@api/models';
+import { SessionService } from '@api/session.service';
 import { RubyButton, RubyLink } from '@reazndev/ruby-ui/actions';
 import { RubySwitch } from '@reazndev/ruby-ui/choice';
-import { RubyTableImports, RubyColumn } from '@reazndev/ruby-ui/data';
+import { type RubyColumn, RubyTableImports } from '@reazndev/ruby-ui/data';
 import { RubyBadge } from '@reazndev/ruby-ui/display';
 import { RubyEmptyState } from '@reazndev/ruby-ui/feedback';
 import { RubySettingsImports } from '@reazndev/ruby-ui/patterns';
 
-import { formatCount, formatTime, formatStorage, formatBytes } from '../../shared/format';
-import { AccountAction, AdminService } from '../../api/admin.service';
-import {
-  Account,
-  AdminAccount,
-  ProfileRequests,
-  InstanceSettings,
-  SignupMode,
-} from '../../api/models';
-import { SessionService } from '../../api/session.service';
-import { ErrorNotice } from '../../shared/error-notice';
-import { Loading } from '../../shared/loading';
-import { AccountChange, AccountActions } from './account-actions';
+import { ErrorNotice } from '@shared/error-notice';
+import { formatBytes, formatCount, formatStorage, formatTime } from '@shared/format';
+import { Loading } from '@shared/loading';
+
+import { AccountActions, type AccountChange } from './account-actions';
 import { SignupModePicker } from './signup-mode';
 
 /** Pending accounts first, then the rest oldest first. */
 export function byPendingFirst<T extends Account>(accounts: T[]): T[] {
   const rank = (account: Account) => (account.status === 'pending' ? 0 : 1);
-  return [...accounts].sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt);
+  return [...accounts].sort((a, b) =>
+    rank(a) === rank(b) ? a.createdAt - b.createdAt : rank(a) - rank(b),
+  );
 }
 
 @Component({
@@ -73,7 +76,7 @@ export class AdminPage {
   protected readonly bytes = formatBytes;
   protected readonly storage = formatStorage;
   protected readonly statusText = { pending: 'Pending', active: 'Active', disabled: 'Disabled' };
-  protected readonly columns: RubyColumn<AdminAccount>[] = [
+  protected readonly columns: Array<RubyColumn<AdminAccount>> = [
     { key: 'username', label: 'Account' },
     { key: 'lastfmUser', label: 'Last.fm', value: (row) => row.lastfmUser ?? 'Not linked' },
     { key: 'scrobbles', label: 'Scrobbles', numeric: true },
@@ -82,7 +85,7 @@ export class AdminPage {
     { key: 'egressBytes', label: 'Out (30d)', numeric: true },
     { key: 'actions', label: 'Actions', numeric: true },
   ];
-  protected readonly requestColumns: RubyColumn<ProfileRequests>[] = [
+  protected readonly requestColumns: Array<RubyColumn<ProfileRequests>> = [
     { key: 'profile', label: 'Last.fm profile' },
     { key: 'requester', label: 'Requested by' },
     { key: 'requests', label: 'Requests', numeric: true },
@@ -107,12 +110,16 @@ export class AdminPage {
 
   protected async showMore(): Promise<void> {
     const report = this.accounts.value();
-    if (!report || report.nextOffset === null || this.loadingMore()) return;
+    if (!report || report.nextOffset === null || this.loadingMore()) {
+      return;
+    }
     this.loadingMore.set(true);
     this.profileError.set(null);
     try {
       const page = await this.admin.profiles(report.nextOffset);
-      if (this.accounts.value() !== report || this.accounts.isLoading()) return;
+      if (this.accounts.value() !== report || this.accounts.isLoading()) {
+        return;
+      }
       const rows = new Map<string, ProfileRequests>();
       for (const row of [...report.profileRequests, ...page.profileRequests]) {
         rows.set(JSON.stringify([row.requester, row.profile.toLowerCase()]), row);

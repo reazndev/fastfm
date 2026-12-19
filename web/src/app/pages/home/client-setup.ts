@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { RubyCopyButton, RubyLink } from '@reazndev/ruby-ui/actions';
-import { RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 import { RubySurface } from '@reazndev/ruby-ui/layout';
+import { RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 
 /** How to point a Last.fm client at this server. */
 @Component({

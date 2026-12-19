@@ -46,6 +46,8 @@ export class ProfileForm {
 
   protected submit(): void {
     const name = this.username().trim();
-    if (name && !this.busy()) this.linked.emit(name);
+    if (name !== '' && !this.busy()) {
+      this.linked.emit(name);
+    }
   }
 }

@@ -6,12 +6,22 @@
     "start": "ng serve",
     "build": "ng build",
     "test": "ng test",
-    "lint": "ng lint",
+    "lint:fast": "bun run lint:bun src",
+    "lint:angular": "bun tools/lint-angular.mjs",
+    "lint": "bun tools/bun-angular/vendor/refresh.mjs && bun run --parallel --no-exit-on-error lint:fast lint:angular",
+    "check:commit": "bun run lint:review && bash ../scripts/check.sh",
     "format": "prettier --write \"src/**/*.{ts,html,css}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,html,css}\""
+    "format:check": "prettier --check \"src/**/*.{ts,html,css}\"",
+    "lint:bun": "bun lint --no-script --config=bun-lint.json --format=agent --type-aware",
+    "lint:review": "bun lint --no-script --config=bun-lint-review.json --type-aware --format=agent src",
+    "lint:booleans": "bun lint --no-script --config=bun-lint-boolean.json --format=agent src",
+    "test:lint": "bun test tools/native.test.mjs tools/angular-ts/check.test.mjs tools/bun-angular/templates.test.mjs",
+    "check:push": "bun run check:commit && bun run check:knip",
+    "check:knip": "bun run knip:full",
+    "knip:full": "knip"
   },
   "private": true,
-  "packageManager": "npm@12.2.2",
+  "packageManager": "bun@1.5.0",
   "dependencies": {
     "@angular/cdk": "^22.3.0",
     "@reazndev/ruby-ui": "file:vendor/reazndev-ruby-ui-0.1.0.tgz",
@@ -29,13 +39,18 @@
     "@angular/build": "^22.3.0",
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
-    "@eslint/js": "^10.0.1",
-    "angular-eslint": "22.6.0",
-    "eslint": "^10.12.0",
+    "aria-query": "5.3.2",
+    "axobject-query": "4.1.0",
+    "esquery": "1.7.0",
     "jsdom": "^30.0.0",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2",
-    "typescript-eslint": "8.71.0",
-    "vitest": "^5.0.0"
-  }
+    "vitest": "^5.0.0",
+    "knip": "6.44.1"
+  },
+  "trustedDependencies": [
+    "esbuild",
+    "lmdb",
+    "msgpackr-extract"
+  ]
 }

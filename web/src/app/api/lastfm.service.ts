@@ -1,7 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 
 import { ApiClient } from './api-client';
-import { LinkStatus } from './models';
+import { type LinkStatus } from './models';
 
 /** The account's Last.fm link: the mirrored user, its own key, and web auth for writes. */
 @Injectable({ providedIn: 'root' })

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output, viewChild } from '@angular/core';
 import { RubyButton, RubyIconButton } from '@reazndev/ruby-ui/actions';
-import { RubyIconData } from '@reazndev/ruby-ui/icons';
+import { type RubyIconData } from '@reazndev/ruby-ui/icons';
 import { RubyPopoverImports, RubyTooltipTrigger } from '@reazndev/ruby-ui/overlays';
 import { NgpPopoverTrigger } from 'ng-primitives/popover';
 

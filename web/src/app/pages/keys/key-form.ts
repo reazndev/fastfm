@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { type KeyScope } from '@api/models';
 import { RubyButton } from '@reazndev/ruby-ui/actions';
 import { RubyFieldImports } from '@reazndev/ruby-ui/fields';
 import { RubySelect } from '@reazndev/ruby-ui/pickers';
 
-import { KeyScope } from '../../api/models';
-import { ErrorNotice } from '../../shared/error-notice';
+import { ErrorNotice } from '@shared/error-notice';
 
 /** A label and a scope for a new key. */
 @Component({

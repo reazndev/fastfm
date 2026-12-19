@@ -10,11 +10,11 @@ comes only as new parameters or new endpoints.
 
 ## Development
 
-Prerequisites: Rust stable (see `rust-toolchain.toml`; at least 1.90), Node.js 24 with npm for
+Prerequisites: Rust stable (see `rust-toolchain.toml`; at least 1.90), Node.js 24 with Bun 1.5.0 for
 the web UI, and `curl` and `python3` for the conformance script.
 
-1. Build the web UI once, so the server can embed it: `npm --prefix web ci` then
-   `npm --prefix web run build`. Without it the server still runs and serves a short notice
+1. Build the web UI once, so the server can embed it: `bun install --cwd web --frozen-lockfile` then
+   `bun run --cwd web build`. Without it the server still runs and serves a short notice
    instead of the UI.
 2. Put your keys in `.env` at the repository root (`LASTFM_API_KEYS=…`, `LASTFM_API_SECRET=…`,
    `LASTFM_USER=…`). The file is ignored by git; never commit it.
@@ -80,7 +80,7 @@ It needs `data/conformance.db`, an import of the fixture user; see
    needs no file: add it with its cache lifetime to `FORWARDED` in
    `crates/api/src/passthrough/methods.rs`.
 3. Record fixtures for it: add its variants to the catalogue in `crates/recorder/src/specs/`
-   and run `cargo run -p lfm-record -- --only <method>` with your Last.fm key and user in
+   and run `cargo run -p lfm-record --only <method>` with your Last.fm key and user in
    `.env`. Never commit a real key; fixtures store it as `REDACTED`.
 4. Run `scripts/conformance.sh --only <method>` until both XML and JSON are clean, or each
    remaining difference has a rule with a reason in `conformance/ignore.toml`. Then update the

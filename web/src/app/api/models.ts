@@ -1,12 +1,12 @@
 /** Shapes the web API at `/app/api` returns, as `crates/web/src/views.rs` and the handlers define them. */
 
 export type Role = 'admin' | 'user';
-export type AccountStatus = 'pending' | 'active' | 'disabled';
+type AccountStatus = 'pending' | 'active' | 'disabled';
 export type KeyScope = 'read' | 'read_write';
 export type SignupMode = 'approval' | 'open' | 'closed';
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 /** An import's status; `private` when the profile hides its listening history. */
-export type ImportStatus = JobStatus | 'private';
+type ImportStatus = JobStatus | 'private';
 
 export interface Account {
   id: number;
@@ -57,20 +57,20 @@ export interface ApiKey {
   lastUsed: number | null;
 }
 
-export interface ImportView {
+interface ImportView {
   status: ImportStatus;
   imported: number;
   estimatedTotal: number;
   error: string | null;
 }
 
-export interface SyncView {
+interface SyncView {
   /** Everything before this Unix time is mirrored. */
   cursor: number;
   scrobbles: number;
 }
 
-export interface WritesView {
+interface WritesView {
   forwarding: boolean;
   queued: number;
   failed: number;

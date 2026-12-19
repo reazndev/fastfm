@@ -1,11 +1,11 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
-import { firstValueFrom, Observable } from 'rxjs';
+import { inject, Injectable } from '@angular/core';
+import { firstValueFrom, type Observable } from 'rxjs';
 
 import { ApiError } from './api-error';
 
 /** Where the web API is mounted. */
-export const API_BASE = '/app/api';
+const API_BASE = '/app/api';
 
 type Params = Record<string, string>;
 
@@ -44,8 +44,11 @@ export class ApiClient {
   }
 }
 
-interface ErrorBody {
-  error?: { code?: unknown; message?: unknown };
+function field(value: unknown, key: string): unknown {
+  if (typeof value !== 'object' || value === null) {
+    return undefined;
+  }
+  return Reflect.get(value, key);
 }
 
 function fromHttp(error: unknown): ApiError {
@@ -55,9 +58,9 @@ function fromHttp(error: unknown): ApiError {
   if (error.status === 0) {
     return new ApiError('network', error.message, 0);
   }
-  const body = (error.error ?? {}) as ErrorBody;
-  const code = body.error?.code;
-  const message = body.error?.message;
+  const details = field(error.error, 'error');
+  const code = field(details, 'code');
+  const message = field(details, 'message');
   if (typeof code === 'string') {
     return new ApiError(code, typeof message === 'string' ? message : code, error.status);
   }

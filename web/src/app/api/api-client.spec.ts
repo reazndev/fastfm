@@ -59,3 +59,17 @@ describe('ApiClient', () => {
     expect((await done).is('network')).toBe(true);
   });
 });
+
+it('round trips a search containing a plus sign and an ampersand', async () => {
+  const { client, http } = setup();
+  const query = 'A+B & Björk';
+  const pending = client.get<string[]>('/profiles', { query });
+  const request = http.expectOne((req) => req.url === '/app/api/profiles');
+  const url = new URL(request.request.urlWithParams, 'https://example.test');
+  expect(url.searchParams.get('query')).toBe(query);
+  expect(request.request.method).toBe('GET');
+  expect(request.request.headers.get('X-Requested-With')).toBe('XMLHttpRequest');
+  request.flush([query]);
+  expect(await pending).toEqual([query]);
+  http.verify();
+});

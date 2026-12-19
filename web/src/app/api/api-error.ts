@@ -31,6 +31,11 @@ export type ErrorCode =
   | 'weak_password';
 
 /** Our wording for codes whose server message needs context in the UI. */
+function messageFor(code: string): string | undefined {
+  const messages: Readonly<Record<string, string | undefined>> = MESSAGES;
+  return messages[code];
+}
+
 const MESSAGES: Partial<Record<ErrorCode, string>> = {
   account_pending: 'Your account is waiting for an admin to approve it.',
   account_disabled: 'Your account is disabled. Ask an admin to enable it.',
@@ -51,11 +56,11 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
 /** A failed web API call. */
 export class ApiError extends Error {
   constructor(
-    readonly code: ErrorCode | string,
+    readonly code: string,
     readonly serverMessage: string,
     readonly status: number,
   ) {
-    super(MESSAGES[code as ErrorCode] ?? serverMessage);
+    super(messageFor(code) ?? serverMessage);
     this.name = 'ApiError';
   }
 
